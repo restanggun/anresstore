@@ -1,6 +1,8 @@
 export type CatalogKind = "Top up game" | "PPOB" | "Booster media sosial" | "Aplikasi premium" | "Joki tugas";
 export type CatalogPromotion = { id: string; startsAt: string; endsAt: string; originalPrice: number; discountPercent: number };
 export type CatalogItem = {
+  robloxUsername?: "18+" | "U18";
+  purchasable?: boolean;
   taskPricing?: { unit: "page" | "slide" | "minute" | "item" | "custom"; maxUnits: number; maxRevisions: number; standardDays: number; startingPrice?: number };
   targetHosts?: readonly string[];
   targetKind?: "username" | "link" | "either";

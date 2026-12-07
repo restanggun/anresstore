@@ -3,6 +3,7 @@ import { PaymentStore } from "./payment-store";
 import { VipaymentClient, type VipOrder } from "./vipayment-client";
 import { PusatPanelClient, isPusatPanelCode, pusatPanelConfigured, pusatPanelDispatchEnabled } from "./pusat-panel-client";
 import { ProviderOrderRejected } from "./provider-rejection";
+import { isMeloCode, MeloClient, meloConfigured, meloLiveEnabled, MeloOrderRequiresReview } from "./melo-client";
 
 type Order = VipOrder & { id: string; service_quantity: number; payment_status: string; fulfillment_status: string; payment_reference: string | null; payment_mode?: "live" | "sandbox"; provider_reordered_at?: string | null };
 
@@ -12,6 +13,7 @@ export class FulfillmentWorker implements OnModuleInit, OnModuleDestroy {
   private store = new PaymentStore();
   private provider = new VipaymentClient();
   private pusatPanel = new PusatPanelClient();
+  private melo = new MeloClient();
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
   onModuleInit() {
@@ -28,45 +30,50 @@ export class FulfillmentWorker implements OnModuleInit, OnModuleDestroy {
       catch { console.warn("premium.expiry_cleanup_unavailable"); }
       const pollVipayment = process.env.VIPAYMENT_STATUS_POLLING_ENABLED !== "false";
       const pollPusatPanel = pusatPanelConfigured();
-      if (!pollVipayment && !pollPusatPanel) return;
+      const pollMelo = meloConfigured();
+      if (!pollVipayment && !pollPusatPanel && !pollMelo) return;
       // A crash after claiming may have sent the order. Never reclaim it for sending.
       await this.store.request("live_transactions?payment_mode=in.(live,sandbox)&fulfillment_status=eq.dispatching&updated_at=lt." + encodeURIComponent(new Date(Date.now() - 120000).toISOString()), "PATCH", { fulfillment_status: "unknown", updated_at: new Date().toISOString() });
       const rows = await this.store.request<Order[]>(`live_transactions?payment_mode=in.(live,sandbox)&fulfillment_mode=eq.vipayment&review_required=eq.false&payment_status=eq.paid&or=(${[
-        pollVipayment ? this.providerFilter(false, process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true") : null,
-        pollPusatPanel ? this.providerFilter(true, pusatPanelDispatchEnabled()) : null,
+        pollVipayment ? this.providerFilter("vipayment", process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true") : null,
+        pollPusatPanel ? this.providerFilter("pusatpanel", pusatPanelDispatchEnabled()) : null,
+        pollMelo ? this.providerFilter("melo", meloLiveEnabled()) : null,
       ].filter(Boolean).join(",")})&order=updated_at.asc&limit=20`);
       for (const row of rows) {
         try { await this.process(row); } catch { console.warn("fulfillment.order_requires_check"); }
       }
     } finally { this.running = false; }
   }
-  private providerFilter(pusatPanel: boolean, dispatch: boolean) {
-    const code = `provider_code.${pusatPanel ? "like" : "not.like"}.pusatpanel.*`;
-    const ready = process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true" ? "fulfillment_status.eq.ready" : "and(payment_mode.eq.live,fulfillment_status.eq.ready)";
+  private providerFilter(provider: "vipayment" | "pusatpanel" | "melo", dispatch: boolean) {
+    const code = provider === "vipayment" ? "provider_code.not.like.pusatpanel.*,provider_code.not.like.melo.*" : `provider_code.like.${provider}.*`;
+    const ready = provider !== "melo" && process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true" ? "fulfillment_status.eq.ready" : "and(payment_mode.eq.live,fulfillment_status.eq.ready)";
     return `and(${code},${dispatch ? `or(fulfillment_status.eq.processing,${ready})` : "fulfillment_status.eq.processing"})`;
   }
   private async process(row: Order) {
     const pusatPanel = isPusatPanelCode(row.provider_code);
+    const melo = isMeloCode(row.provider_code);
     const provider = pusatPanel ? this.pusatPanel : this.provider;
     if (row.fulfillment_status === "ready") {
-      if (pusatPanel ? !pusatPanelDispatchEnabled() : process.env.VIPAYMENT_FULFILLMENT_ENABLED !== "true") return;
-      if (row.payment_mode === "sandbox" && process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED !== "true") return;
+      if (melo ? !meloLiveEnabled() : pusatPanel ? !pusatPanelDispatchEnabled() : process.env.VIPAYMENT_FULFILLMENT_ENABLED !== "true") return;
+      if (row.payment_mode === "sandbox" && (melo || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED !== "true")) return;
       const [claimed] = await this.store.request<Order[]>(`rpc/${row.payment_mode === "sandbox" ? "claim_sandbox_fulfillment" : "claim_live_fulfillment"}`, "POST", { p_id: row.id });
       if (!claimed) return;
       let result;
-      try { result = await provider.order(claimed, true); }
+      try { result = melo ? await this.melo.order(claimed) : await provider.order(claimed, true); }
       catch (error) {
         if (error instanceof ProviderOrderRejected) {
           const note = error.reason === "balance" ? "Saldo provider tidak mencukupi." : error.reason === "unavailable"
             ? "Ketersediaan, konfigurasi atau harga provider gagal diverifikasi sebelum pengiriman."
             : "Provider menolak pesanan atau data pengiriman tidak valid.";
           await this.save(claimed, "failed", null, note);
+        } else if (error instanceof MeloOrderRequiresReview) {
+          await this.save(claimed, "manual_review", null, error.message);
         } else await this.save(claimed, "unknown", null, "Hasil pengiriman belum dikonfirmasi provider.");
         return;
       }
       await this.save(claimed, result.status, result.reference, result.note);
     } else if (row.fulfillment_status === "processing") {
-      const result = await provider.status(row);
+      const result = melo ? await this.melo.status(row) : await provider.status(row);
       await this.save(row, result.status, result.reference, result.note);
     }
   }

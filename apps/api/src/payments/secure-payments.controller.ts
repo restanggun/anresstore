@@ -1,5 +1,6 @@
 import { manualQrisImage } from "./manual-qris";
 import { isPusatPanelCode, pusatPanelDispatchEnabled } from "./pusat-panel-client";
+import { isMeloCode, MeloClient, meloLiveEnabled, robloxUsername } from "./melo-client";
 import { Body, Controller, Get, HttpCode, HttpException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { OnModuleInit, OnModuleDestroy, RawBodyRequest } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
@@ -76,6 +77,7 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
   private publicPayment(row: PaymentRow, refreshDelayed = false) {
     const detail = row.details;
     return { ownership: row.owner_user_id || row.claimed_user_id ? "account" : "guest", id: row.id, invoiceNumber: row.invoice_number ?? null, source: row.source, mode: row.payment_mode, sandboxRealFulfillment: process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true", createdAt: row.created_at, product: row.product_name, amount: row.amount, status: row.status, target: row.target, targetZone: row.target_zone ?? null,
+      ...(isMeloCode(row.provider_service_code ?? row.provider_code) ? { robloxViaUsername: true } : {}),
       manualPayment: row.method === "MANUAL_QRIS",
       method: detail?.payment_name ?? (row.method === "VOUCHER" ? "Voucher" : row.method === "MANUAL_QRIS" ? "QRIS manual" : row.method), reference: row.reference,
       total: detail?.amount ?? row.amount, fee: detail?.fee_customer ?? 0,
@@ -267,12 +269,24 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
     const product = catalog.items.find(item => item.code === body.code);
     if (!product || !Number.isSafeInteger(product.price) || product.price <= 0 || product.price > 100000000) throw new HttpException("Produk tidak tersedia. Muat ulang katalog.", 400);
     const fulfillmentMode = body.source === "tasks" || body.source === "apps" ? "manual" : product.fulfillmentMode || (body.code.startsWith("managed.") ? "manual" : "vipayment");
+    const melo = isMeloCode(product.providerServiceCode ?? "");
     if (fulfillmentMode === "vipayment") {
       if (!Number.isSafeInteger(product.providerCost) || Number(product.providerCost) <= 0) throw new HttpException("Harga supplier belum terverifikasi. Muat ulang produk.", 503);
-      const dispatchEnabled = body.source === "social" && isPusatPanelCode(product.providerServiceCode ?? "")
+      const dispatchEnabled = melo ? meloLiveEnabled() : body.source === "social" && isPusatPanelCode(product.providerServiceCode ?? "")
         ? pusatPanelDispatchEnabled()
         : process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
       if ((mode === "live" || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true") && !dispatchEnabled) throw new HttpException("Pengiriman produk sedang tidak tersedia. Pembayaran belum dibuat.", 503);
+    }
+    if (melo) {
+      if (reseller || hosted || mode !== "live" || !meloLiveEnabled()) throw new HttpException("Roblox Via Username hanya tersedia melalui checkout toko.", 409);
+      if (!product.robloxUsername || !body.robloxTwoStep || !robloxUsername.test(body.target) || body.targetZone)
+        throw new HttpException("Masukkan username Roblox yang valid dan konfirmasi bahwa Verifikasi 2 Langkah aktif.", 400);
+      const [balance, [limit]] = await Promise.all([
+        new MeloClient().liveBalance().catch(() => 0),
+        this.store.request<{ max_order_cost: number; paused: boolean }[]>("fulfillment_limits?id=eq.true&select=max_order_cost,paused"),
+      ]);
+      if (!limit || limit.paused || product.providerCost! > limit.max_order_cost || product.providerCost! > balance)
+        throw new HttpException("Nominal Robux ini sementara belum tersedia. Pembayaran belum dibuat.", 409);
     }
     const serviceQuantity = body.source === "social" ? body.expectedQuantity : product.serviceQuantity || 1;
     if (body.source === "social" && (!Number.isSafeInteger(serviceQuantity) || serviceQuantity! < (product.minimum ?? product.serviceQuantity ?? 1) || serviceQuantity! > (product.maximum ?? product.serviceQuantity ?? 1))) throw new HttpException("Jumlah item di luar batas layanan. Periksa kembali jumlah minimum dan maksimum.",400);
@@ -328,7 +342,7 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
       fulfillment_mode: fulfillmentMode, provider_service_code: product.providerServiceCode || body.code, service_quantity: serviceQuantity,
       amount: quotedAmount, method: body.method, access_hash: paymentHash(randomBytes(32).toString("hex")), request_hash: requestHash,
       owner_user_id: identity.userId, guest_session_hash: identity.userId ? null : identity.guestHash,
-      checkout_hash: paymentHash(JSON.stringify([mode, body.source, body.code, body.target, body.targetZone ?? "", body.expectedQuantity ?? null, body.task ?? null, ...(reseller ? ["reseller"] : hosted ? ["hosted", hosted] : [])])),
+      checkout_hash: paymentHash(JSON.stringify([mode, body.source, body.code, body.target, body.targetZone ?? "", body.expectedQuantity ?? null, body.task ?? null, ...(melo ? [body.robloxTwoStep] : []), ...(reseller ? ["reseller"] : hosted ? ["hosted", hosted] : [])])),
     };
     const reservation = await this.store.rpc<{ payment: PaymentRow; claimed: boolean }>(
       hostedOffer ? "reserve_hosted_reseller_payment" : reseller ? "reserve_reseller_payment" : body.voucher ? "reserve_voucher_payment" : body.source === "tasks" ? "reserve_task_payment" : "reserve_payment",

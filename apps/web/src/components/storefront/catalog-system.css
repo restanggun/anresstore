@@ -82,6 +82,10 @@
 .shop-flow .order-card input:not([type="range"],[type="search"]),.shop-flow .order-card select,.shop-flow .order-card textarea { min-height:50px;border:1px solid var(--field-border);border-radius:14px;background:white;color:var(--foreground);font-size:14px;box-shadow:none; }
 .shop-flow .order-card input:not([type="search"]):focus,.shop-flow .order-card select:focus,.shop-flow .order-card textarea:focus { border-color:var(--field-focus);outline:var(--field-focus-width) solid var(--field-focus);outline-offset:2px;box-shadow:none; }
 .order-card input[type="range"] { accent-color:var(--focus); }
+.roblox-checkout-confirmation { display:flex; align-items:flex-start; gap:10px; margin:12px 0; }
+.shop-flow .order-card .roblox-checkout-confirmation input[type="checkbox"],
+.roblox-checkout-confirmation input[type="checkbox"] { width:18px; min-height:18px; margin:2px 0 0; padding:0; flex:none; accent-color:var(--focus); }
+.order-card .roblox-checkout-confirmation label { margin:0; }
 .order-options button { min-height:62px;border:1px solid transparent;background:white;transition:background-color .2s,border-color .2s; }
 .order-options button:hover { background:var(--primary-soft); }
 .order-options button.active { border-color:var(--pink);background:#ffe6f1; }

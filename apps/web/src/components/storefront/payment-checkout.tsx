@@ -1,6 +1,6 @@
 "use client";
 import Link from "./domain-link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@anres/ui";
 import { Input } from "@/components/ui/input";
 import { useCheckoutEmail } from "./use-checkout-email";
@@ -11,7 +11,7 @@ import { invoicePath, tripayCheckoutUrl } from "@/lib/payment-navigation";
 import type { PaymentChannel as Channel } from "@/lib/payment-channels";
 import { PaymentMethods } from "./payment-methods";
 import { CheckoutVoucher, voucherScope, type AppliedVoucher, type VoucherProduct } from "./checkout-voucher";
-export type PaymentRecord = { manualPayment?: boolean; manualQr?: string | null; manualProofSubmitted?: boolean; review?: { eligible: boolean; submitted: boolean; status: string | null; category: string; productSlug: string | null }; voucher?: { name: string; baseAmount: number; discount: number } | null; ownership?: "account" | "guest"; source?: string; refund?: {id:string;refund_status:string;refund_requires_admin:boolean;refund_resolution:string|null;refund_reference:string|null} | null; invoiceNumber: string | null; target?: string; targetZone?: string | null; fulfillment?: {status: string; note: string | null; mode: string} | null; id: string; mode?: "live" | "sandbox"; sandboxRealFulfillment?: boolean; createdAt: string; product: string; amount: number; total: number; fee: number; status: string; method: string; reference: string | null; payCode: string | null; checkoutUrl: string | null; expiresAt: number | null; lastVerifiedAt: string | null; needsReview: boolean; refreshDelayed: boolean };
+export type PaymentRecord = { manualPayment?: boolean; manualQr?: string | null; manualProofSubmitted?: boolean; review?: { eligible: boolean; submitted: boolean; status: string | null; category: string; productSlug: string | null }; voucher?: { name: string; baseAmount: number; discount: number } | null; ownership?: "account" | "guest"; source?: string; robloxViaUsername?: boolean; refund?: {id:string;refund_status:string;refund_requires_admin:boolean;refund_resolution:string|null;refund_reference:string|null} | null; invoiceNumber: string | null; target?: string; targetZone?: string | null; fulfillment?: {status: string; note: string | null; mode: string} | null; id: string; mode?: "live" | "sandbox"; sandboxRealFulfillment?: boolean; createdAt: string; product: string; amount: number; total: number; fee: number; status: string; method: string; reference: string | null; payCode: string | null; checkoutUrl: string | null; expiresAt: number | null; lastVerifiedAt: string | null; needsReview: boolean; refreshDelayed: boolean };
 const money = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
 async function jsonResponse<T>(response: Response): Promise<T> {
   const data = await response.json();
@@ -21,6 +21,9 @@ async function jsonResponse<T>(response: Response): Promise<T> {
 
 export function PaymentCheckout({ source, code, target, serviceQuantity, targetZone = "", amount, contact, customer, task, onCreated }: { source: "game" | "prepaid" | "apps" | "social" | "tasks"; code: string; serviceQuantity?: number; target: string; targetZone?: string; amount: number; contact: string; task?: {pricing_unit?:"page"|"slide"|"minute"|"item";pages:number;deadline_days:number;revisions:number;instructions:string;reference_url:string}; onCreated?: () => Promise<void>; customer?: { name?: string; email: string; phone: string } }) {
   const { accountEmail, loading: emailLoading } = useCheckoutEmail();
+  const robloxViaUsername = source === "game" && code.startsWith("melo.");
+  const robloxConfirmationId = useId();
+  const [robloxTwoStep, setRobloxTwoStep] = useState(false);
   const [channels, setChannels] = useState<Channel[]>([]), [method, setMethod] = useState("");
   const [name, setName] = useState(customer?.name ?? (source === "game" ? "Pelanggan" : "")), [email, setEmail] = useState(customer?.email ?? (contact.includes("@") ? contact : "")), [phone, setPhone] = useState(customer?.phone ?? (contact.includes("@") ? "" : contact.replace(/[\s-]/g, "")));
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [reload, setReload] = useState(0);
@@ -55,11 +58,11 @@ export function PaymentCheckout({ source, code, target, serviceQuantity, targetZ
   }, [payableAmount, reload]);
 
   async function checkout(event: React.FormEvent) {
-    event.preventDefault(); if (submitting.current || checkingVoucher === scope || (!gift && !method)) return;
+    event.preventDefault(); if (submitting.current || checkingVoucher === scope || (!gift && !method) || (robloxViaUsername && !robloxTwoStep)) return;
     submitting.current = true;
     setBusy(true); setError("");
     try {
-      const payment = await submitPayment<PaymentRecord>({ source, code, target, targetZone, method: gift ? "VOUCHER" : method, name: name.trim(), email: checkoutEmail.trim(), phone: phone.trim(), expectedAmount: payableAmount, ...(applied ? { voucher: applied.reference } : {}), ...(source === "social" ? {expectedQuantity: serviceQuantity || 0} : {}), ...(source === "tasks" ? {task} : {}) }, id => { pending.current = id; });
+      const payment = await submitPayment<PaymentRecord>({ source, code, target, targetZone, method: gift ? "VOUCHER" : method, name: name.trim(), email: checkoutEmail.trim(), phone: phone.trim(), expectedAmount: payableAmount, ...(applied ? { voucher: applied.reference } : {}), ...(source === "social" ? {expectedQuantity: serviceQuantity || 0} : {}), ...(source === "tasks" ? {task} : {}), ...(robloxViaUsername ? { robloxTwoStep } : {}) }, id => { pending.current = id; });
       if (gift && payment.status === "paid" && payment.amount === 0) {
         try { await onCreated?.(); } catch { /* The reserved invoice remains authoritative. */ }
         window.location.assign(invoicePath(payment.id, payment.invoiceNumber));
@@ -79,6 +82,14 @@ export function PaymentCheckout({ source, code, target, serviceQuantity, targetZ
     finally { submitting.current = false; setBusy(false); }
   }
   return <form onSubmit={checkout}>
+    {robloxViaUsername && <div>
+      <p>Tujuan Robux: <strong>{target}</strong></p>
+      <div className="roblox-checkout-confirmation">
+        <input id={robloxConfirmationId} type="checkbox" required checked={robloxTwoStep}
+          disabled={busy} onChange={event=>setRobloxTwoStep(event.target.checked)}/>
+        <label htmlFor={robloxConfirmationId}>Saya sudah mengaktifkan Verifikasi 2 Langkah pada akun Roblox penerima.</label>
+      </div>
+    </div>}
     <CheckoutVoucher key={scope} product={voucherProduct} applied={applied} disabled={busy}
       onChecking={(key, active) => setCheckingVoucher(current => active ? key : current === key ? null : current)}
       onApply={offer => { setVoucher(offer); setMethod(""); setError(""); }}/>
@@ -96,7 +107,7 @@ export function PaymentCheckout({ source, code, target, serviceQuantity, targetZ
     {!gift && ovoPhoneRequired && <p>Masukkan nomor HP yang terdaftar di akun OVO untuk melanjutkan pembayaran.</p>}
     {!gift && <p>Biaya admin dan total akhir ditampilkan setelah kode bayar dibuat.</p>}
     {error && <p role="alert">{error}{pending.current && <> <a className="shop-text-button" href={invoicePath(pending.current)}>Periksa status permintaan</a></>}</p>}
-    <Button type="submit" className="order-primary" disabled={busy || checkingVoucher === scope || emailLoading || !checkoutEmail.trim() || (!gift && (loading || !method)) || paymentPhoneRequired && !/^\+?[0-9]{8,15}$/.test(phone.trim())}>{busy ? "Menyiapkan pesanan..." : gift ? "Klaim produk Rp0" : "Lanjut ke pembayaran"}</Button>
+    <Button type="submit" className="order-primary" disabled={busy || (robloxViaUsername && !robloxTwoStep) || checkingVoucher === scope || emailLoading || !checkoutEmail.trim() || (!gift && (loading || !method)) || paymentPhoneRequired && !/^\+?[0-9]{8,15}$/.test(phone.trim())}>{busy ? "Menyiapkan pesanan..." : gift ? "Klaim produk Rp0" : "Lanjut ke pembayaran"}</Button>
     {!gift && <p className="checkout-payment-note">Gunakan Tripay untuk membayar. Status transaksi dan instruksi selanjutnya tersedia di invoice.</p>}
     <Link className="shop-text-button" href="/bantuan">Butuh bantuan?</Link>
   </form>;

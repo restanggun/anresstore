@@ -5,6 +5,7 @@ import { presentCatalog, type CatalogCampaign, type ProductReviewSummary } from 
 import { adminDb, managedCatalog } from "../admin/admin-store";
 import { featuredGameSlugs } from "./featured-games";
 import { PusatPanelClient, pusatPanelCatalogEnabled } from "../payments/pusat-panel-client";
+import { MeloClient, meloEnabled, meloLiveEnabled } from "../payments/melo-client";
 export { sellingPrice } from "./catalog-mapping";
 
 const TTL_MS = 60_000;
@@ -16,6 +17,8 @@ export class CatalogController {
   private cache = new Map<string, { expires: number; value: CatalogFeed }>();
   private pending = new Map<string, Promise<CatalogFeed>>();
   private failures = new Map<string, number>();
+  private melo = new MeloClient();
+  private meloCache?: { until: number; items: Promise<CatalogItem[]> };
 
   @Get(":category")
   async list(@Param("category") category: string, raw = false) {
@@ -60,7 +63,11 @@ export class CatalogController {
     const [version] = process.env.ADMIN_CATALOG_ENABLED === "true"
       ? await adminDb<{version: number}>("catalog_versions", `?category=eq.${category}&select=version`) : [];
     if (process.env.ADMIN_CATALOG_ENABLED === "true" && !version) throw new HttpException("Versi katalog belum tersedia.", 503);
-    let items = await managedCatalog(value.items, category);
+    const [managed, melo] = await Promise.all([
+      managedCatalog(value.items, category),
+      category === "game" && meloEnabled() ? this.meloItems() : Promise.resolve([]),
+    ]);
+    let items = [...managed, ...melo];
     if (category === "tasks" && items.length) {
       const rules = await adminDb<{product_id:string;pricing_unit:NonNullable<CatalogItem["taskPricing"]>["unit"];max_pages:number;max_revisions:number;standard_days:number;base_fee:number|null;price_per_page:number}>(
         "task_price_rules", "?select=product_id,pricing_unit,max_pages,max_revisions,standard_days,base_fee,price_per_page");
@@ -82,6 +89,37 @@ export class CatalogController {
       adminDb<ProductReviewSummary>("product_review_summaries", `?category=eq.${category}&select=category,product_slug,review_count,average_rating&limit=1000`).catch(() => []),
     ]);
     return { ...presentCatalog({ ...value, items }, Date.now(), campaigns, reviews), catalogRevision: version ? String(version.version) : null };
+  }
+
+  private meloItems() {
+    if (this.meloCache && this.meloCache.until > Date.now()) return this.meloCache.items;
+    const cache = { until: Date.now() + TTL_MS, items: this.loadMelo().catch(() => {
+      cache.until = Date.now() + RETRY_MS;
+      return [];
+    }) };
+    this.meloCache = cache;
+    return cache.items;
+  }
+
+  private async loadMelo(): Promise<CatalogItem[]> {
+    const [services, balance, [limit]] = await Promise.all([
+      this.melo.services(),
+      meloLiveEnabled() ? this.melo.liveBalance().catch(() => 0) : Promise.resolve(0),
+      adminDb<{ max_order_cost: number; paused: boolean }>("fulfillment_limits", "?id=eq.true&select=max_order_cost,paused").catch(() => []),
+    ]);
+    return services.map(({ code, age, cost, units }) => {
+      const displayName = `${units.toLocaleString("id-ID")} Robux`;
+      const section = `Via Username ${age}`;
+      return {
+        code, providerServiceCode: code, providerCost: cost, serviceQuantity: units,
+        fulfillmentMode: "vipayment", robloxUsername: age,
+        purchasable: Boolean(limit && !limit.paused && cost <= limit.max_order_cost && cost <= balance),
+        name: `${displayName} · ${section}`, displayName, section, price: sellingPrice(cost),
+        category: "game", group: section, type: "Top Up", product: "Roblox", productSlug: "roblox", brand: "Roblox",
+        description: age === "U18" ? "Gunakan username akun penerima dengan Verifikasi 2 Langkah aktif. Orang tua atau wali mungkin perlu menyetujui transfer di Roblox."
+          : "Gunakan username akun penerima berusia 18 tahun ke atas dengan Verifikasi 2 Langkah aktif. Cek notifikasi Roblox untuk menerima transfer.",
+      };
+    });
   }
 
   private async load(category: CatalogSource | "apps", id: string, key: string) {

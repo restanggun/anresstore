@@ -1,4 +1,5 @@
 import { isPusatPanelCode, pusatPanelCatalogEnabled, pusatPanelDispatchEnabled } from "../payments/pusat-panel-client";
+import { isMeloCode, meloLiveEnabled } from "../payments/melo-client";
 import { invoiceManagement, invoiceProof, manageInvoice } from "./invoice-management";
 import { featuredGameSlugs } from "../catalog/featured-games";
 import { isReviewRating } from "../catalog/review-rating";
@@ -1942,7 +1943,7 @@ export class AdminController {
     if (!uuid(id)) throw new HttpException("ID pesanan tidak valid.", 400);
     const [delivery] = await adminDb<{ provider_code: string }>("live_transactions", `?id=eq.${id}&select=provider_code`);
     if (!delivery) throw new HttpException("Pesanan tidak ditemukan.", 404);
-    const enabled = isPusatPanelCode(delivery.provider_code) ? pusatPanelDispatchEnabled() :
+    const enabled = isMeloCode(delivery.provider_code) ? meloLiveEnabled() : isPusatPanelCode(delivery.provider_code) ? pusatPanelDispatchEnabled() :
       process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_STATUS_POLLING_ENABLED !== "false" &&
       !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
     if (!enabled) throw new HttpException("Pengiriman ke provider sedang dijeda atau belum dikonfigurasi.", 409);
@@ -2757,7 +2758,7 @@ export class AdminController {
     const fulfillment_mode = connected ? (body.fulfillment_mode || "vipayment") : "manual";
     const supplier_code = body.supplier_code || body.provider_code;
     if (body.provider === "pusatpanelsmm" && (body.category !== "social" || !/^pusatpanel\.[1-9]\d{0,29}$/.test(supplier_code)) ||
-        body.provider === "vipayment" && isPusatPanelCode(supplier_code)) throw new HttpException("Kode layanan tidak cocok dengan provider.", 400);
+        body.provider === "vipayment" && (isPusatPanelCode(supplier_code) || isMeloCode(supplier_code))) throw new HttpException("Kode layanan tidak cocok dengan provider.", 400);
     const service_quantity = body.service_quantity ?? (body.category === "social" ? 1000 : 1);
     if (!["manual","vipayment"].includes(fulfillment_mode) || !/^[A-Za-z0-9._-]{1,120}$/.test(supplier_code) || !Number.isSafeInteger(service_quantity) || service_quantity < 1 || service_quantity > 10000000 || (["tasks", "apps"].includes(body.category) && (body.provider === "vipayment" || fulfillment_mode !== "manual"))) throw new HttpException("Pemetaan provider atau jumlah layanan tidak valid.",400);
     if (body.cost_price != null && (!Number.isSafeInteger(body.cost_price) || body.cost_price < 0 || body.cost_price > 100000000)) throw new HttpException("Harga modal harus bilangan rupiah antara 0 dan 100.000.000.", 400);

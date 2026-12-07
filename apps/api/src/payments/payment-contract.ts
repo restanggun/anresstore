@@ -13,7 +13,7 @@ export type PaymentRow = {
   invoice_number?: string; merchant_ref?: string; claimed_user_id?: string | null; claimed_at?: string | null;
   payment_mode?: "live" | "sandbox";
   voucher_applied?: boolean;
-  target_zone?: string | null; provider_cost?: number | null;
+  target_zone?: string | null; provider_cost?: number | null; provider_service_code?: string | null;
   product_slug?: string | null;
   id: string; access_hash: string; request_hash: string; created_at: string;
   source: string; product_name: string; provider_code: string; target: string;
@@ -22,14 +22,14 @@ export type PaymentRow = {
   revision: number; provider_checked_at: string | null; provider_check_until: string | null; review_required: boolean;
 };
 export type TaskInput = { pricing_unit?: "page" | "slide" | "minute" | "item"; pages: number; deadline_days: number; revisions: number; instructions: string; reference_url: string };
-export type PaymentInput = { expectedQuantity?: number; targetZone?: string; task?: TaskInput; voucher?: VoucherReference; id: string; source: string; code: string; target: string; method: string; name: string; email: string; phone: string; expectedAmount: number };
+export type PaymentInput = { expectedQuantity?: number; targetZone?: string; robloxTwoStep?: true; task?: TaskInput; voucher?: VoucherReference; id: string; source: string; code: string; target: string; method: string; name: string; email: string; phone: string; expectedAmount: number };
 
 export function parsePayment(input: unknown): PaymentInput {
   const invalid = () => new HttpException("Data pembayaran tidak valid. Muat ulang checkout dan periksa isian.", 400);
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
   const body = input as Record<string, unknown>;
   const fields = ["id", "source", "code", "target", "method", "name", "email", "phone"] as const;
-  const allowed: readonly string[] = [...fields, "expectedAmount", "targetZone", "expectedQuantity", "task", "voucher"];
+  const allowed: readonly string[] = [...fields, "expectedAmount", "targetZone", "expectedQuantity", "robloxTwoStep", "task", "voucher"];
   if (Object.keys(body).some(key => !allowed.includes(key))) throw invalid();
   const values: Record<string, string> = {};
   for (const key of fields) {
@@ -53,6 +53,10 @@ export function parsePayment(input: unknown): PaymentInput {
     result.expectedQuantity = Number(body.expectedQuantity);
   }
   if (result.source === "social" && result.expectedQuantity === undefined) throw invalid();
+  if (body.robloxTwoStep !== undefined) {
+    if (result.source !== "game" || body.robloxTwoStep !== true) throw invalid();
+    result.robloxTwoStep = true;
+  }
   if (body.targetZone !== undefined) {
     if (typeof body.targetZone !== "string" || !/^[A-Za-z0-9_-]{0,100}$/.test(body.targetZone) || (result.source !== "game" && body.targetZone)) throw invalid();
     if (body.targetZone) result.targetZone = body.targetZone;

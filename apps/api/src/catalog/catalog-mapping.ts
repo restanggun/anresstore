@@ -1,6 +1,8 @@
 export type CatalogSource = "game" | "prepaid" | "social";
 export type CatalogItem = {
   providerCost?: number;
+  robloxUsername?: "18+" | "U18";
+  purchasable?: boolean;
   code: string; name: string; group: string; type: string; price: number;
   product: string; productSlug: string; brand: string; description: string; category: "game" | "prepaid" | "apps" | "social" | "tasks";
   fulfillmentMode?: "vipayment" | "manual"; providerServiceCode?: string; serviceQuantity?: number; unitPrice?: number; minimum?: number; maximum?: number;
