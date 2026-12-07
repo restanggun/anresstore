@@ -273,7 +273,7 @@ test('deleted default supplier variants never reappear and unavailable services 
 test('saved active supplier variants can change presentation during an outage, but activation and service changes still require availability',()=>isolated(async()=>{
  const stored={...product,provider:'vipayment',supplier_code:'SKU',fulfillment_mode:'vipayment',service_quantity:1,active:true};
  const c=new AdminController();let writes=0;
- c.catalogReader.list=async()=>{throw new Error('Provider unavailable');};
+ c.catalogReader.providerItems=async()=>{throw new Error('Provider unavailable');};
  global.fetch=async(url,options={})=>{
   if(String(url).endsWith('/user'))return Response.json({id:admin});
   if(String(url).includes('/managed_products')){
@@ -288,6 +288,41 @@ test('saved active supplier variants can change presentation during an outage, b
  stored.active=false;
  await assert.rejects(c.saveProduct({...stored,active:true},req,res),/Provider unavailable/);
  assert.equal(writes,1);
+}));
+
+test('the public SMM catalog can publish both suppliers without exposing legacy variants from the alternate supplier',()=>isolated(async()=>{
+ process.env.ADMIN_CATALOG_ENABLED='true';
+ const pusat={...product,provider:'pusatpanelsmm',id:'pusat',category:'social',provider_code:'pusatpanel.123',active:true};
+ const alternate={...product,provider:'vipayment',id:'new-vip',category:'social',provider_code:'VIP-NEW',active:true,provider_catalog_selected:true};
+ const legacy={...alternate,id:'legacy',provider_code:'VIP-OLD',provider_catalog_selected:false};
+ const source=code=>({code,category:'social',minimum:1,maximum:1000,price:1000,providerCost:700});
+ global.fetch=async()=>Response.json([pusat,alternate,legacy]);
+ const {managedCatalog}=await import('../dist/admin/admin-store.js');
+ const items=await managedCatalog([source(pusat.provider_code)],'social',[],async()=>[source(alternate.provider_code),source(legacy.provider_code)],'pusatpanelsmm');
+ assert.deepEqual(items.map(item=>item.providerServiceCode).sort(),['VIP-NEW','pusatpanel.123']);
+ const degraded=await managedCatalog([],'social',[],async()=>[source(alternate.provider_code)],'pusatpanelsmm');
+ assert.deepEqual(degraded.map(item=>item.providerServiceCode),['VIP-NEW']);
+}));
+
+test('Digiflazz catalog is scoped to admin, filters unavailable stock, and cannot publish a draft',()=>isolated(async()=>{
+ Object.assign(process.env,{DIGIFLAZZ_CATALOG_ENABLED:'true',DIGIFLAZZ_USERNAME:'buyer',DIGIFLAZZ_API_KEY:'key'});
+ const active={buyer_sku_code:'ml100',product_name:'Mobile Legends 100',brand:'Mobile Legends',category:'Games',price:20000,buyer_product_status:true,seller_product_status:true,unlimited_stock:true};
+ let requests=0;
+ global.fetch=async(url,options)=>{
+  if(String(url).endsWith('/user'))return Response.json({id:admin});
+  assert.equal(String(url),'https://api.digiflazz.com/v1/price-list');
+  assert.equal(JSON.parse(options.body).cmd,'prepaid');
+  requests++;
+  return Response.json({data:[active,{...active,buyer_sku_code:'out',unlimited_stock:false,stock:0}]});
+ };
+ const controller=new AdminController();
+ await assert.rejects(controller.productProviderCatalog('game','digiflazz',{headers:{}},res),e=>e.getStatus()===401);
+ const {items}=await controller.productProviderCatalog('game','digiflazz',req,res);
+ assert.deepEqual(items.map(item=>item.code),['digiflazz.ml100']);
+ assert.equal(items[0].fulfillmentMode,'manual');
+ assert.equal((await controller.productProviderCatalog('prepaid','digiflazz',req,res)).items.length,0);
+ assert.equal(requests,1);
+ await assert.rejects(controller.saveProduct({...product,provider:'digiflazz',provider_code:items[0].code,active:true},req,res),e=>e.getStatus()===400);
 }));
 
 test('hiding a Mobile Legends Weekly Pass persists its supplier override and removes it from a refreshed public catalog',()=>isolated(async()=>{

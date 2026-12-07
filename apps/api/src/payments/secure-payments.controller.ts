@@ -1,6 +1,8 @@
 import { manualQrisImage } from "./manual-qris";
-import { isPusatPanelCode, pusatPanelDispatchEnabled } from "./pusat-panel-client";
-import { isMeloCode, MeloClient, meloLiveEnabled, robloxUsername } from "./melo-client";
+import { PusatPanelClient, pusatPanelDispatchEnabled } from "./pusat-panel-client";
+import { supplierProvider } from "./supplier-provider";
+import { VipaymentClient } from "./vipayment-client";
+import { MeloClient, meloLiveEnabled, robloxUsername } from "./melo-client";
 import { Body, Controller, Get, HttpCode, HttpException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { OnModuleInit, OnModuleDestroy, RawBodyRequest } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
@@ -28,6 +30,9 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
   private readonly identities = new PaymentIdentityService();
   private readonly accounts = new InvoiceAccountService();
   private readonly reseller = new ResellerProgram();
+  private readonly vipayment = new VipaymentClient();
+  private readonly pusatPanel = new PusatPanelClient();
+  private readonly melo = new MeloClient();
   private attempts = new Map<string, { count: number; until: number }>();
   private timer?: ReturnType<typeof setInterval>;
   private reconciling = false;
@@ -77,7 +82,7 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
   private publicPayment(row: PaymentRow, refreshDelayed = false) {
     const detail = row.details;
     return { ownership: row.owner_user_id || row.claimed_user_id ? "account" : "guest", id: row.id, invoiceNumber: row.invoice_number ?? null, source: row.source, mode: row.payment_mode, sandboxRealFulfillment: process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true", createdAt: row.created_at, product: row.product_name, amount: row.amount, status: row.status, target: row.target, targetZone: row.target_zone ?? null,
-      ...(isMeloCode(row.provider_service_code ?? row.provider_code) ? { robloxViaUsername: true } : {}),
+      ...(supplierProvider(row.provider_service_code ?? row.provider_code ?? "") === "melo" ? { robloxViaUsername: true } : {}),
       manualPayment: row.method === "MANUAL_QRIS",
       method: detail?.payment_name ?? (row.method === "VOUCHER" ? "Voucher" : row.method === "MANUAL_QRIS" ? "QRIS manual" : row.method), reference: row.reference,
       total: detail?.amount ?? row.amount, fee: detail?.fee_customer ?? 0,
@@ -269,24 +274,23 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
     const product = catalog.items.find(item => item.code === body.code);
     if (!product || !Number.isSafeInteger(product.price) || product.price <= 0 || product.price > 100000000) throw new HttpException("Produk tidak tersedia. Muat ulang katalog.", 400);
     const fulfillmentMode = body.source === "tasks" || body.source === "apps" ? "manual" : product.fulfillmentMode || (body.code.startsWith("managed.") ? "manual" : "vipayment");
-    const melo = isMeloCode(product.providerServiceCode ?? "");
+    const supplierCode = product.providerServiceCode || body.code;
+    const supplier = supplierProvider(supplierCode);
+    if (supplier === "digiflazz") throw new HttpException("Produk Digiflazz belum aktif untuk checkout.", 409);
+    const melo = supplier === "melo";
+    const realFulfillment = fulfillmentMode === "vipayment" &&
+      (mode === "live" || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true");
     if (fulfillmentMode === "vipayment") {
       if (!Number.isSafeInteger(product.providerCost) || Number(product.providerCost) <= 0) throw new HttpException("Harga supplier belum terverifikasi. Muat ulang produk.", 503);
-      const dispatchEnabled = melo ? meloLiveEnabled() : body.source === "social" && isPusatPanelCode(product.providerServiceCode ?? "")
-        ? pusatPanelDispatchEnabled()
+      const dispatchEnabled = melo ? meloLiveEnabled() : supplier === "pusatpanelsmm"
+        ? body.source === "social" && pusatPanelDispatchEnabled()
         : process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
-      if ((mode === "live" || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true") && !dispatchEnabled) throw new HttpException("Pengiriman produk sedang tidak tersedia. Pembayaran belum dibuat.", 503);
+      if (realFulfillment && !dispatchEnabled) throw new HttpException("Pengiriman produk sedang tidak tersedia. Pembayaran belum dibuat.", 503);
     }
     if (melo) {
       if (reseller || hosted || mode !== "live" || !meloLiveEnabled()) throw new HttpException("Roblox Via Username hanya tersedia melalui checkout toko.", 409);
       if (!product.robloxUsername || !body.robloxTwoStep || !robloxUsername.test(body.target) || body.targetZone)
         throw new HttpException("Masukkan username Roblox yang valid dan konfirmasi bahwa Verifikasi 2 Langkah aktif.", 400);
-      const [balance, [limit]] = await Promise.all([
-        new MeloClient().liveBalance().catch(() => 0),
-        this.store.request<{ max_order_cost: number; paused: boolean }[]>("fulfillment_limits?id=eq.true&select=max_order_cost,paused"),
-      ]);
-      if (!limit || limit.paused || product.providerCost! > limit.max_order_cost || product.providerCost! > balance)
-        throw new HttpException("Nominal Robux ini sementara belum tersedia. Pembayaran belum dibuat.", 409);
     }
     const serviceQuantity = body.source === "social" ? body.expectedQuantity : product.serviceQuantity || 1;
     if (body.source === "social" && (!Number.isSafeInteger(serviceQuantity) || serviceQuantity! < (product.minimum ?? product.serviceQuantity ?? 1) || serviceQuantity! > (product.maximum ?? product.serviceQuantity ?? 1))) throw new HttpException("Jumlah item di luar batas layanan. Periksa kembali jumlah minimum dan maksimum.",400);
@@ -325,6 +329,20 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
     const offer = body.voucher ? await quoteVoucher(this.store, body.voucher, product, baseAmount, identity.userId, mode) : null;
     const quotedAmount = offer?.amount ?? baseAmount;
     if (quotedAmount !== body.expectedAmount) throw new HttpException("Harga telah berubah. Muat ulang katalog dan periksa harga sebelum melanjutkan.", 409);
+    const providerCost = body.source === "social" && product.providerCost
+      ? Math.ceil(product.providerCost * serviceQuantity! / 1000) : product.providerCost ?? null;
+    if (realFulfillment) {
+      const unavailable = "Produk sementara tidak tersedia. Pembayaran belum dibuat.";
+      if (providerCost === null || !Number.isSafeInteger(providerCost) || providerCost < 1) throw new HttpException(unavailable, 503);
+      const balanceRequest = melo ? this.melo.liveBalance() : supplier === "pusatpanelsmm" ? this.pusatPanel.balance() : this.vipayment.balance();
+      const [balance, limits] = await Promise.all([
+        balanceRequest.catch(() => null),
+        melo ? this.store.request<{ max_order_cost: number; paused: boolean }[]>("fulfillment_limits?id=eq.true&select=max_order_cost,paused").catch(() => []) : null,
+      ]);
+      if (balance === null) throw new HttpException(unavailable, 503);
+      const limit = limits?.[0];
+      if (balance < providerCost || (melo && (!limit || limit.paused || providerCost > limit.max_order_cost))) throw new HttpException(unavailable, 409);
+    }
     if (body.method !== "VOUCHER") {
       const channel = (await this.tripay.channels()).find(item => item.code === body.method);
       if (!channel || quotedAmount < channel.minimum_amount || quotedAmount > channel.maximum_amount) throw new HttpException("Metode pembayaran tidak tersedia untuk nominal ini.", 400);
@@ -335,11 +353,11 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
       payment_mode: mode,
       product_slug: product.productSlug,
       invoice_product_code: product.productSlug || product.product,
-      invoice_subproduct_code: product.providerServiceCode || body.code,
+      invoice_subproduct_code: supplierCode,
       id: body.id, source: body.source, provider_code: body.code, product_name: `${product.product} - ${product.name}`, target: body.target,
-      target_zone: body.targetZone ?? null, provider_cost: body.source === "social" && product.providerCost ? Math.ceil(product.providerCost * serviceQuantity! / 1000) : product.providerCost ?? null,
+      target_zone: body.targetZone ?? null, provider_cost: providerCost,
       customer_name: body.name, customer_email: body.email, customer_phone: body.phone,
-      fulfillment_mode: fulfillmentMode, provider_service_code: product.providerServiceCode || body.code, service_quantity: serviceQuantity,
+      fulfillment_mode: fulfillmentMode, provider_service_code: supplierCode, service_quantity: serviceQuantity,
       amount: quotedAmount, method: body.method, access_hash: paymentHash(randomBytes(32).toString("hex")), request_hash: requestHash,
       owner_user_id: identity.userId, guest_session_hash: identity.userId ? null : identity.guestHash,
       checkout_hash: paymentHash(JSON.stringify([mode, body.source, body.code, body.target, body.targetZone ?? "", body.expectedQuantity ?? null, body.task ?? null, ...(melo ? [body.robloxTwoStep] : []), ...(reseller ? ["reseller"] : hosted ? ["hosted", hosted] : [])])),

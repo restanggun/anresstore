@@ -1,7 +1,7 @@
 import { featuredGameSlugs } from "../catalog/featured-games";
 import { HttpException } from "@nestjs/common";
 import type { CatalogItem } from "../catalog/catalog-mapping";
-import { isPusatPanelCode } from "../payments/pusat-panel-client";
+import { supplierProvider, type SupplierProvider } from "../payments/supplier-provider";
 
 export async function adminDb<T = Record<string, unknown>>(table: string, query: string, method = "GET", body?: unknown): Promise<T[]> {
   const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -32,19 +32,21 @@ export type ManagedProduct = {
   id: string; provider: string; provider_code: string; category: CatalogItem["category"];
   product: string; product_slug: string; section?: string | null; name: string; price: number; cost_price?: number | null; description: string; active: boolean; deleted_at?: string | null; updated_at?: string; fulfillment_mode?: "manual" | "vipayment"; supplier_code?: string; service_quantity?: number;
   minimum_quantity?: number | null; maximum_quantity?: number | null; target_kind?: CatalogItem["targetKind"] | null;
+  provider_catalog_selected?: boolean;
 };
 
 export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], category: string, sourceItems = items): CatalogItem[] {
   const result = new Map(items.map(item => [item.code, item]));
   const sources = new Map(sourceItems.map(item => [item.code, item]));
   for (const row of rows.filter(row => row.category === category)) {
-    const code = row.provider === "vipayment" && row.category !== "social" ? row.provider_code : `managed.${row.id}`;
+    if (row.provider === "digiflazz") continue;
+    const code = (row.provider === "vipayment" && row.category !== "social") || row.provider === "melo" ? row.provider_code : `managed.${row.id}`;
     if (!row.active || row.deleted_at) { result.delete(code); continue; }
     // An admin override may change presentation and price, never supplier availability.
     const original = sources.get(row.supplier_code || row.provider_code);
     const supplierCode = row.supplier_code || row.provider_code;
-    const connected = row.provider === "vipayment" || row.provider === "pusatpanelsmm";
-    if (connected && (!original || isPusatPanelCode(supplierCode) !== (row.provider === "pusatpanelsmm"))) continue;
+    const connected = row.provider === "vipayment" || row.provider === "pusatpanelsmm" || row.provider === "melo";
+    if (connected && (!original || supplierProvider(supplierCode) !== row.provider)) continue;
     let quantity = row.service_quantity || original?.serviceQuantity || 1;
     let minimum = original?.minimum, maximum = original?.maximum;
     if (category === "social" && original && minimum !== undefined && maximum !== undefined) {
@@ -65,8 +67,11 @@ export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], cate
   return [...result.values()].sort((a, b) => a.product.localeCompare(b.product) || a.price - b.price);
 }
 
-export async function managedCatalog(items: CatalogItem[], category: string) {
-  if (process.env.ADMIN_CATALOG_ENABLED !== "true") return category === "social" || category === "tasks" ? [] : category === "game" ? items.filter(item => !item.requiresManualReview && featuredGameSlugs.includes(item.productSlug)) : items.filter(item=>!item.requiresManualReview);
+export async function managedCatalog(items: CatalogItem[], category: string, melo: CatalogItem[] = [], loadAlternate?: () => Promise<CatalogItem[]>, preferredProvider?: SupplierProvider) {
+  const defaults = category === "social" || category === "tasks" ? [] : category === "game"
+    ? [...items.filter(item => !item.requiresManualReview && featuredGameSlugs.includes(item.productSlug)), ...melo]
+    : items.filter(item => !item.requiresManualReview);
+  if (process.env.ADMIN_CATALOG_ENABLED !== "true") return defaults;
   const rows: ManagedProduct[] = [];
   for (let offset = 0; ; offset += 500) {
     const batch = await adminDb<ManagedProduct>("managed_products", `?category=eq.${category}&select=*&order=id.asc&limit=500&offset=${offset}`);
@@ -74,6 +79,10 @@ export async function managedCatalog(items: CatalogItem[], category: string) {
     if (batch.length < 500) break;
     if (offset >= 49500) throw new HttpException("Katalog terlalu besar untuk dimuat sekaligus.", 503);
   }
-  const defaults = category === "social" ? [] : category === "game" ? items.filter(item => !item.requiresManualReview && featuredGameSlugs.includes(item.productSlug)) : items.filter(item => !item.requiresManualReview);
-  return mergeProducts(defaults, rows, category, items);
+  const eligible = category !== "social" ? rows : rows.filter(row =>
+    !["vipayment", "pusatpanelsmm"].includes(row.provider) || row.provider === preferredProvider || row.provider_catalog_selected);
+  const needsAlternate = eligible.some(row => row.active && !row.deleted_at && row.provider !== preferredProvider &&
+    (row.provider === "vipayment" || row.provider === "pusatpanelsmm"));
+  const alternate = loadAlternate && needsAlternate ? await loadAlternate() : [];
+  return mergeProducts(defaults, eligible, category, [...items, ...melo, ...alternate]);
 }

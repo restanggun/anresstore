@@ -1,9 +1,10 @@
 import { Injectable, type OnModuleInit, type OnModuleDestroy } from "@nestjs/common";
 import { PaymentStore } from "./payment-store";
 import { VipaymentClient, type VipOrder } from "./vipayment-client";
-import { PusatPanelClient, isPusatPanelCode, pusatPanelConfigured, pusatPanelDispatchEnabled } from "./pusat-panel-client";
+import { PusatPanelClient, pusatPanelConfigured, pusatPanelDispatchEnabled } from "./pusat-panel-client";
 import { ProviderOrderRejected } from "./provider-rejection";
-import { isMeloCode, MeloClient, meloConfigured, meloLiveEnabled, MeloOrderRequiresReview } from "./melo-client";
+import { MeloClient, meloConfigured, meloLiveEnabled, MeloOrderRequiresReview } from "./melo-client";
+import { supplierProvider } from "./supplier-provider";
 
 type Order = VipOrder & { id: string; service_quantity: number; payment_status: string; fulfillment_status: string; payment_reference: string | null; payment_mode?: "live" | "sandbox"; provider_reordered_at?: string | null };
 
@@ -45,13 +46,15 @@ export class FulfillmentWorker implements OnModuleInit, OnModuleDestroy {
     } finally { this.running = false; }
   }
   private providerFilter(provider: "vipayment" | "pusatpanel" | "melo", dispatch: boolean) {
-    const code = provider === "vipayment" ? "provider_code.not.like.pusatpanel.*,provider_code.not.like.melo.*" : `provider_code.like.${provider}.*`;
+    const code = provider === "vipayment" ? "provider_code.not.like.pusatpanel.*,provider_code.not.like.melo.*,provider_code.not.like.digiflazz.*" : `provider_code.like.${provider}.*`;
     const ready = provider !== "melo" && process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true" ? "fulfillment_status.eq.ready" : "and(payment_mode.eq.live,fulfillment_status.eq.ready)";
     return `and(${code},${dispatch ? `or(fulfillment_status.eq.processing,${ready})` : "fulfillment_status.eq.processing"})`;
   }
   private async process(row: Order) {
-    const pusatPanel = isPusatPanelCode(row.provider_code);
-    const melo = isMeloCode(row.provider_code);
+    const supplier = supplierProvider(row.provider_code);
+    if (supplier === "digiflazz") return;
+    const pusatPanel = supplier === "pusatpanelsmm";
+    const melo = supplier === "melo";
     const provider = pusatPanel ? this.pusatPanel : this.provider;
     if (row.fulfillment_status === "ready") {
       if (melo ? !meloLiveEnabled() : pusatPanel ? !pusatPanelDispatchEnabled() : process.env.VIPAYMENT_FULFILLMENT_ENABLED !== "true") return;

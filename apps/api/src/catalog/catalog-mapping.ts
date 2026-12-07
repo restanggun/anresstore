@@ -256,7 +256,7 @@ function mapSocialCatalog(rows: unknown[]): CatalogItem[] {
     const service = group + " " + name;
     const targetKind = platform === "Instagram" && /followers?|story|stories|live|profile visits?/i.test(group) ? "username"
       : platform === "TikTok" && /followers?/i.test(group) ? "either"
-      : /likes?|views?|comments?|shares?|impressions?|saves?|subscribers?|followers?|live|members?|reactions?/i.test(service) ? "link" : "either";
+      : /likes?|views?|comments?|shares?|impressions?|saves?|subscribers?|followers?|live|members?|reactions?|\b(?:reposts?|retweets?|playlist plays)\b/i.test(service) ? "link" : "either";
     if (items.has(code)) duplicate.add(code);
     items.set(code, { code, name, displayName:name, category:"social", group, type:"social", brand:platform, product:platform, productSlug:slugify(platform), section:group, targetKind, targetHosts: Object.hasOwn(socialTargetHosts, platform) ? socialTargetHosts[platform] : undefined, price:sellingPrice(cost), providerCost:cost, providerServiceCode:code, serviceQuantity:minimum, unitPrice:cost, minimum, maximum, fulfillmentMode:"vipayment", description:text(row.note,2000) });
   }

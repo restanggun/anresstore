@@ -1,0 +1,91 @@
+begin;
+
+-- SKUs and supplier rates checked against https://pusatpanelsmm.com/halaman/daftar-harga.
+-- Rates are per 1,000 units. Store limits meet the Rp1,000 checkout minimum and
+-- cap the supplier cost at Rp100,000 per order at the listed supplier rate.
+with variants (sku, product, section, name, cost, price, min_qty, max_qty, target_kind, description) as (
+  values
+    ('53192', 'Instagram', 'Followers', 'Instagram Followers - Refill 30 Hari', 14133, 18400, 55, 5000, 'username', 'Masukkan username Instagram publik tanpa @.'),
+    ('55309', 'Instagram', 'Followers', 'Instagram Followers - Refill 90 Hari', 16750, 21800, 50, 5000, 'username', 'Masukkan username Instagram publik tanpa @.'),
+    ('52258', 'Instagram', 'Followers', 'Instagram Followers - Indonesia Tanpa Refill', 23400, 30500, 33, 4273, 'username', 'Masukkan username Instagram publik tanpa @.'),
+    ('55094', 'Instagram', 'Post Likes', 'Instagram Post Likes - Foto Tanpa Refill', 2113, 2800, 358, 10000, 'link', 'Gunakan link postingan foto Instagram publik.'),
+    ('54379', 'Instagram', 'Post Likes', 'Instagram Post Likes - Campuran Indonesia', 2760, 3600, 278, 10000, 'link', 'Gunakan link postingan foto Instagram publik.'),
+    ('54691', 'Instagram', 'Post Likes', 'Instagram Post Likes - Indonesia Refill 30 Hari', 23722, 30900, 100, 4215, 'link', 'Gunakan link postingan foto Instagram publik.'),
+    ('27563', 'Instagram', 'Reels Likes', 'Instagram Reels Likes - Standar', 5948, 7800, 129, 10000, 'link', 'Gunakan link Reels Instagram publik.'),
+    ('27562', 'Instagram', 'Reels Likes', 'Instagram Reels Likes - Refill 30 Hari', 5948, 7800, 129, 10000, 'link', 'Gunakan link Reels Instagram publik.'),
+    ('55164', 'Instagram', 'Video Views', 'Instagram Video Views - Tanpa Refill', 20, 30, 33334, 100000, 'link', 'Gunakan link video atau Reels Instagram publik.'),
+    ('49816', 'Instagram', 'Video Views', 'Instagram Video Views - Indonesia', 4758, 6200, 162, 21017, 'link', 'Gunakan link video atau Reels Instagram publik.'),
+    ('35431', 'Instagram', 'Post Saves', 'Instagram Post Saves - Hemat', 54, 75, 13334, 100000, 'link', 'Gunakan link postingan Instagram publik.'),
+    ('35180', 'Instagram', 'Post Saves', 'Instagram Post Saves - Standar', 58, 80, 12500, 100000, 'link', 'Gunakan link postingan Instagram publik.'),
+    ('51556', 'Instagram', 'Post Shares', 'Instagram Post Shares - Tanpa Refill', 20, 30, 33334, 100000, 'link', 'Gunakan link postingan Instagram publik.'),
+    ('51557', 'Instagram', 'Post Shares', 'Instagram Post Shares - Refill 30 Hari', 25, 35, 28572, 100000, 'link', 'Gunakan link postingan Instagram publik.'),
+    ('55248', 'Instagram', 'Reposts', 'Instagram Reposts - Tanpa Refill', 7604, 9900, 102, 10000, 'link', 'Gunakan link postingan Instagram publik.'),
+    ('54970', 'TikTok', 'Followers', 'TikTok Followers - Tanpa Refill', 9587, 12500, 80, 5000, 'link', 'Gunakan link profil TikTok publik.'),
+    ('55210', 'TikTok', 'Followers', 'TikTok Followers - Refill 15 Hari', 31100, 40500, 25, 3215, 'link', 'Gunakan link profil TikTok publik.'),
+    ('52747', 'TikTok', 'Followers', 'TikTok Followers - Indonesia', 67500, 87800, 20, 1481, 'link', 'Gunakan link profil TikTok publik.'),
+    ('55167', 'TikTok', 'Video Likes', 'TikTok Video Likes - Refill 30 Hari', 7277, 9500, 106, 10000, 'link', 'Gunakan link video TikTok publik.'),
+    ('45804', 'TikTok', 'Video Likes', 'TikTok Video Likes - Indonesia Tanpa Refill', 14870, 19400, 52, 6724, 'link', 'Gunakan link video TikTok publik.'),
+    ('55247', 'TikTok', 'Video Views', 'TikTok Video Views - Hemat', 90, 120, 8334, 100000, 'link', 'Gunakan link video TikTok publik.'),
+    ('55568', 'TikTok', 'Video Views', 'TikTok Video Views - Kecepatan Tinggi', 95, 125, 8000, 100000, 'link', 'Gunakan link video TikTok publik.'),
+    ('55010', 'TikTok', 'Video Saves', 'TikTok Video Saves - Tanpa Refill', 107, 140, 7143, 100000, 'link', 'Gunakan link video TikTok publik.'),
+    ('55011', 'TikTok', 'Video Saves', 'TikTok Video Saves - Refill 30 Hari', 119, 155, 6452, 100000, 'link', 'Gunakan link video TikTok publik.'),
+    ('54492', 'TikTok', 'Video Shares', 'TikTok Video Shares - Tanpa Refill', 983, 1280, 782, 50000, 'link', 'Gunakan link video TikTok publik.'),
+    ('50768', 'TikTok', 'Video Shares', 'TikTok Video Shares - Refill 30 Hari', 1985, 2600, 385, 50000, 'link', 'Gunakan link video TikTok publik.'),
+    ('54487', 'TikTok', 'Reposts', 'TikTok Reposts - Tanpa Refill', 1989, 2600, 385, 10000, 'link', 'Gunakan link video TikTok publik.'),
+    ('54488', 'TikTok', 'Reposts', 'TikTok Reposts - Refill 30 Hari', 1869, 2500, 400, 10000, 'link', 'Gunakan link video TikTok publik.'),
+    ('55468', 'YouTube', 'Video Views', 'YouTube Video Views - Refill 60 Hari', 8480, 11100, 100, 10000, 'link', 'Gunakan link video YouTube publik.'),
+    ('53038', 'YouTube', 'Video Views', 'YouTube Video Views - Refill 30 Hari', 11777, 15400, 100, 8491, 'link', 'Gunakan link video YouTube publik.'),
+    ('48239', 'YouTube', 'Video Views', 'YouTube Video Views - Indonesia Refill 60 Hari', 45797, 59600, 1000, 2183, 'link', 'Gunakan link video YouTube publik.'),
+    ('36139', 'YouTube', 'Shorts Views', 'YouTube Shorts Views - Standar', 17796, 23200, 100, 5619, 'link', 'Gunakan link YouTube Shorts publik.'),
+    ('50414', 'YouTube', 'Shorts Views', 'YouTube Shorts Views - Refill Seumur Hidup', 19224, 25000, 100, 5201, 'link', 'Gunakan link YouTube Shorts publik.'),
+    ('55439', 'YouTube', 'Video Likes', 'YouTube Video Likes - Refill 30 Hari', 10364, 13500, 75, 5000, 'link', 'Gunakan link video atau Shorts YouTube publik.'),
+    ('49742', 'YouTube', 'Video Likes', 'YouTube Video Likes - Indonesia Refill Seumur Hidup', 21411, 27900, 36, 4670, 'link', 'Gunakan link video atau Shorts YouTube publik.'),
+    ('55119', 'YouTube', 'Subscribers', 'YouTube Subscribers - Tanpa Refill', 1149, 1500, 667, 5000, 'link', 'Gunakan link channel YouTube publik.'),
+    ('44384', 'YouTube', 'Subscribers', 'YouTube Subscribers - Refill 30 Hari', 342576, 445400, 50, 291, 'link', 'Gunakan link channel YouTube publik.'),
+    ('55054', 'YouTube', 'Video Shares', 'YouTube Video Shares - Global', 3756, 4900, 205, 10000, 'link', 'Gunakan link video YouTube publik.'),
+    ('51691', 'YouTube', 'Video Shares', 'YouTube Video Shares - Indonesia', 3379, 4400, 228, 10000, 'link', 'Gunakan link video YouTube publik.'),
+    ('55549', 'Facebook', 'Page Followers', 'Facebook Page Followers - Tanpa Refill', 2160, 2900, 345, 10000, 'link', 'Gunakan link halaman Facebook publik.'),
+    ('54090', 'Facebook', 'Page Likes + Followers', 'Facebook Page Likes + Followers - Tanpa Refill', 5234, 6900, 145, 10000, 'link', 'Gunakan link halaman Facebook publik yang memiliki tombol Suka.'),
+    ('52523', 'Facebook', 'Page Likes + Followers', 'Facebook Page Likes + Followers - Refill 60 Hari', 6424, 8400, 120, 10000, 'link', 'Gunakan link halaman Facebook publik yang memiliki tombol Suka.'),
+    ('55086', 'Facebook', 'Profile Followers', 'Facebook Profile Followers - Tanpa Refill', 1456, 1900, 527, 10000, 'link', 'Gunakan link profil Facebook publik yang dapat diikuti.'),
+    ('55087', 'Facebook', 'Profile Followers', 'Facebook Profile Followers - Refill 30 Hari', 1691, 2200, 455, 10000, 'link', 'Gunakan link profil Facebook publik yang dapat diikuti.'),
+    ('55282', 'Facebook', 'Post Likes', 'Facebook Post Likes - Tanpa Refill', 2361, 3100, 323, 10000, 'link', 'Gunakan link postingan Facebook publik.'),
+    ('54529', 'Facebook', 'Post Likes', 'Facebook Post Likes - Refill 30 Hari', 2533, 3300, 304, 10000, 'link', 'Gunakan link postingan Facebook publik.'),
+    ('50308', 'Facebook', 'Reels Views', 'Facebook Reels Views - Standar', 496, 645, 1551, 50000, 'link', 'Gunakan link Reel Facebook publik.'),
+    ('54865', 'Facebook', 'Video Views', 'Facebook Video Views - Tanpa Refill', 446, 580, 1725, 50000, 'link', 'Gunakan link video Facebook publik.'),
+    ('54299', 'Facebook', 'Video Views', 'Facebook Video Views - Refill 30 Hari', 541, 705, 1419, 50000, 'link', 'Gunakan link video Facebook publik.'),
+    ('55285', 'Facebook', 'Post Shares', 'Facebook Post Shares - Refill 30 Hari', 3244, 4300, 233, 10000, 'link', 'Gunakan link postingan foto Facebook publik.'),
+    ('54944', 'Telegram', 'Channel & Group Members', 'Telegram Channel & Group Members - Refill 90 Hari', 1726, 2300, 435, 10000, 'link', 'Gunakan link channel atau grup Telegram publik.'),
+    ('33933', 'Telegram', 'Post Views', 'Telegram Post Views - Satu Postingan', 58, 80, 12500, 100000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('28861', 'Telegram', 'Post Reactions', 'Telegram Post Reactions - Hati', 63, 85, 11765, 50000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('55574', 'Telegram', 'Post Reactions', 'Telegram Post Reactions - Jempol + Views', 130, 170, 5883, 50000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('53496', 'Telegram', 'Post Reactions', 'Telegram Post Reactions - Campuran Positif + Views', 172, 225, 4445, 50000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('35460', 'Telegram', 'Post Shares', 'Telegram Post Shares - Global', 1048, 1400, 715, 50000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('35461', 'Telegram', 'Post Shares', 'Telegram Post Shares - Jerman', 1048, 1400, 715, 50000, 'link', 'Gunakan link postingan Telegram publik, misalnya https://t.me/namachannel/123.'),
+    ('49008', 'Twitter', 'Followers', 'X (Twitter) Followers - Tanpa Refill', 11895, 15500, 65, 5000, 'link', 'Gunakan link profil publik di X atau Twitter.'),
+    ('50334', 'Twitter', 'Followers', 'X (Twitter) Followers - Refill 7 Hari', 14870, 19400, 52, 5000, 'link', 'Gunakan link profil publik di X atau Twitter.'),
+    ('48514', 'Twitter', 'Followers', 'X (Twitter) Followers - Refill 30 Hari', 17843, 23200, 44, 5000, 'link', 'Gunakan link profil publik di X atau Twitter.'),
+    ('48521', 'Twitter', 'Post Likes', 'X (Twitter) Post Likes - Tanpa Refill', 20447, 26600, 38, 4890, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('54332', 'Twitter', 'Post Views', 'X (Twitter) Post Views - Tanpa Refill', 60, 80, 12500, 100000, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('54333', 'Twitter', 'Post Views', 'X (Twitter) Post Views - Refill 30 Hari', 63, 85, 11765, 100000, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('27543', 'Twitter', 'Post Impressions', 'X (Twitter) Post Impressions - Standar', 225, 295, 3390, 100000, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('28331', 'Twitter', 'Post Impressions', 'X (Twitter) Post Impressions - Refill 45 Hari', 596, 775, 1291, 100000, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('49023', 'Twitter', 'Reposts', 'X (Twitter) Reposts - Tanpa Refill', 2975, 3900, 257, 10000, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('49024', 'Twitter', 'Reposts', 'X (Twitter) Reposts - Refill 30 Hari', 11895, 15500, 65, 8406, 'link', 'Gunakan link postingan publik di X atau Twitter.'),
+    ('31557', 'Spotify', 'Artist Followers', 'Spotify Artist Followers - Refill 30 Hari', 77318, 100600, 50, 1293, 'link', 'Gunakan link artis publik dengan format https://open.spotify.com/artist/ID.'),
+    ('31592', 'Spotify', 'Playlist Plays', 'Spotify Playlist Plays - Premium', 11658, 15200, 1000, 8577, 'link', 'Gunakan link playlist publik dengan format https://open.spotify.com/playlist/ID.'),
+    ('31593', 'Spotify', 'Playlist Plays', 'Spotify Playlist Plays - Premium Kecepatan Tinggi', 33306, 43300, 1000, 3002, 'link', 'Gunakan link playlist publik dengan format https://open.spotify.com/playlist/ID.'),
+    ('31596', 'Spotify', 'Playlist Plays', 'Spotify Playlist Plays - Premium iOS', 89213, 116000, 1000, 1120, 'link', 'Gunakan link playlist publik dengan format https://open.spotify.com/playlist/ID.')
+)
+insert into public.managed_products (
+  id, provider, category, provider_code, supplier_code, product, product_slug, section,
+  name, cost_price, price, description, active, fulfillment_mode, service_quantity,
+  minimum_quantity, maximum_quantity, target_kind
+)
+select gen_random_uuid(), 'pusatpanelsmm', 'social', 'pusatpanel.' || sku || '-1000', 'pusatpanel.' || sku,
+  product, lower(product), section, name, cost, price, description, true, 'vipayment', min_qty,
+  min_qty, max_qty, target_kind
+from variants
+on conflict (provider, category, provider_code) do nothing;
+
+commit;

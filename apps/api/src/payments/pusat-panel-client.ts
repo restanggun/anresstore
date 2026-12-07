@@ -55,7 +55,9 @@ export class PusatPanelClient {
           !Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || max < min || min > 10000000 ||
           typeof row.name !== "string" || typeof row.category !== "string") return [];
       const label = `${row.category} ${row.name}`;
-      if (!/followers?|likes?|views?|shares?|impressions?|saves?|subscribers?|members?|reactions?/i.test(label) ||
+      const repost = /^(?:(?:Instagram|TikTok) - Repost|Twitter - Retweets)$/i.test(row.category);
+      const playlistPlays = /^Spotify - Premium Plays$/i.test(row.category) && /\bplaylist plays\b/i.test(row.name);
+      if (!(repost || playlistPlays || /followers?|likes?|views?|shares?|impressions?|saves?|subscribers?|members?|reactions?/i.test(label)) ||
           /comments?|komen|mentions?|poll|(?:auto|mass)\s*(?:likes?|views?)|drip.feed/i.test(label)) return [];
       return [{ id: prefix + id, name: row.name, category: row.category, price: { basic: price }, min,
         max: Math.min(max,10000000), note: row.note, status: "available" }];
@@ -63,6 +65,14 @@ export class PusatPanelClient {
     const ids = new Map<string,number>();
     for (const service of services) ids.set(service.id, (ids.get(service.id) ?? 0) + 1);
     return services.filter(service => ids.get(service.id) === 1);
+  }
+
+  async balance(): Promise<number> {
+    const profile = await this.request("profile");
+    const value = object(profile.data)?.balance;
+    const balance = typeof value === "number" || typeof value === "string" && /^\d+(?:\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
+    if (profile.status !== true || !Number.isFinite(balance) || balance < 0) throw new Error("Invalid Pusat Panel balance");
+    return balance;
   }
 
   async order(order: VipOrder): Promise<VipResult> {
@@ -75,10 +85,7 @@ export class PusatPanelClient {
       const entry = (await this.services()).find(item => item.id === order.provider_code);
       if (!entry || entry.min > quantity || entry.max < quantity || Math.ceil(entry.price.basic * quantity / 1000) > order.provider_cost)
         throw new Error("Pusat Panel offer changed");
-      const profile = await this.request("profile");
-      const value = object(profile.data)?.balance;
-      const balance = typeof value === "number" || typeof value === "string" && /^\d+(?:\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
-      if (profile.status !== true || !Number.isFinite(balance) || balance < 0) throw new Error("Invalid Pusat Panel balance");
+      const balance = await this.balance();
       if (balance < Math.ceil(entry.price.basic * quantity / 1000)) throw new ProviderOrderRejected("balance");
     } catch (error) {
       throw error instanceof ProviderOrderRejected ? error : new ProviderOrderRejected("unavailable");

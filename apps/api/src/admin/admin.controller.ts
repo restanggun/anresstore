@@ -1,5 +1,6 @@
-import { isPusatPanelCode, pusatPanelCatalogEnabled, pusatPanelDispatchEnabled } from "../payments/pusat-panel-client";
-import { isMeloCode, meloLiveEnabled } from "../payments/melo-client";
+import { pusatPanelCatalogEnabled, pusatPanelDispatchEnabled } from "../payments/pusat-panel-client";
+import { meloLiveEnabled } from "../payments/melo-client";
+import { providerSupportsCategory, supplierProvider, supplierProviders, type SupplierProvider } from "../payments/supplier-provider";
 import { invoiceManagement, invoiceProof, manageInvoice } from "./invoice-management";
 import { featuredGameSlugs } from "../catalog/featured-games";
 import { isReviewRating } from "../catalog/review-rating";
@@ -413,7 +414,21 @@ export class AdminController {
 
   @Get("product-management/:category")
   async productManagement(@Param("category") category: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return this.readProductManagement(await this.authorize(req, res), category);
+    const access = await this.authorize(req, res);
+    const management = await this.readProductManagement(access, category);
+    const melo = category === "game" && management.providers.some(option => option.provider === "melo" && option.configured)
+      ? await this.catalogReader.providerItems(category, "melo").catch(() => []) : [];
+    const items = [...management.items, ...melo.filter(item => !access.productSlugs.length || access.productSlugs.includes(item.productSlug))];
+    return { ...management, items: items.map(item => ({ ...item, provider: supplierProvider(item.code) })) };
+  }
+
+  @Get("product-management/:category/providers/:provider")
+  async productProviderCatalog(@Param("category") category: string, @Param("provider") provider: SupplierProvider, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res);
+    this.permit(access, "products.read"); this.category(access, category);
+    if (!supplierProviders.includes(provider) || !providerSupportsCategory(provider, category)) throw new HttpException("Provider tidak mendukung kategori ini.", 400);
+    const items = await this.catalogReader.providerItems(category, provider);
+    return { items: items.filter(item => !access.productSlugs.length || access.productSlugs.includes(item.productSlug)) };
   }
 
   private async readProductManagement(access: Awaited<ReturnType<AdminController["authorize"]>>, category: string) {
@@ -431,7 +446,7 @@ export class AdminController {
     try { source = await this.catalogReader.list(category, true); } catch { /* Saved variants remain manageable while the provider is unavailable. */ }
     const items = (source?.items || []).filter(item => !access.productSlugs.length || access.productSlugs.includes(item.productSlug)).map(item=>({...item,defaultPublished:!item.requiresManualReview && (category === "game" ? featuredGameSlugs.includes(item.productSlug) : category !== "social")}));
     const catalogProvider = category === "social" && pusatPanelCatalogEnabled() ? "pusatpanelsmm" : "vipayment";
-    return { items, managed, catalogProvider, providerAvailable: !!source, published: process.env.ADMIN_CATALOG_ENABLED === "true", canWrite: access.permissions.includes("*") || access.permissions.includes("products.write") };
+    return { items, managed, catalogProvider, providers: this.catalogReader.providers(category), providerAvailable: !!source, published: process.env.ADMIN_CATALOG_ENABLED === "true", canWrite: access.permissions.includes("*") || access.permissions.includes("products.write") };
   }
 
   private assistantTools(access: Awaited<ReturnType<AdminController["authorize"]>>): AssistantTool[] {
@@ -1943,8 +1958,9 @@ export class AdminController {
     if (!uuid(id)) throw new HttpException("ID pesanan tidak valid.", 400);
     const [delivery] = await adminDb<{ provider_code: string }>("live_transactions", `?id=eq.${id}&select=provider_code`);
     if (!delivery) throw new HttpException("Pesanan tidak ditemukan.", 404);
-    const enabled = isMeloCode(delivery.provider_code) ? meloLiveEnabled() : isPusatPanelCode(delivery.provider_code) ? pusatPanelDispatchEnabled() :
-      process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_STATUS_POLLING_ENABLED !== "false" &&
+    const provider = supplierProvider(delivery.provider_code);
+    const enabled = provider === "melo" ? meloLiveEnabled() : provider === "pusatpanelsmm" ? pusatPanelDispatchEnabled() :
+      provider === "vipayment" && process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_STATUS_POLLING_ENABLED !== "false" &&
       !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
     if (!enabled) throw new HttpException("Pengiriman ke provider sedang dijeda atau belum dikonfigurasi.", 409);
     const [queued] = await adminDb("rpc/admin_queue_provider_reorder", "", "POST", { p_id: id, p_actor: access.id });
@@ -2754,11 +2770,16 @@ export class AdminController {
       typeof body.description !== "string" || body.description.length > 2000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body.description)) throw new HttpException("Periksa data produk, kode provider, slug, dan harga rupiah.", 400);
     this.category(access, body.category);
     this.product(access, body.product_slug);
-    const connected = body.provider === "vipayment" || body.provider === "pusatpanelsmm";
+    const registered = supplierProviders.includes(body.provider as SupplierProvider) ? body.provider as SupplierProvider : undefined;
+    const connected = registered !== undefined && registered !== "digiflazz";
     const fulfillment_mode = connected ? (body.fulfillment_mode || "vipayment") : "manual";
     const supplier_code = body.supplier_code || body.provider_code;
-    if (body.provider === "pusatpanelsmm" && (body.category !== "social" || !/^pusatpanel\.[1-9]\d{0,29}$/.test(supplier_code)) ||
-        body.provider === "vipayment" && (isPusatPanelCode(supplier_code) || isMeloCode(supplier_code))) throw new HttpException("Kode layanan tidak cocok dengan provider.", 400);
+    if (registered && (!providerSupportsCategory(registered, body.category) || registered !== supplierProvider(supplier_code)) ||
+        registered === "pusatpanelsmm" && !/^pusatpanel\.[1-9]\d{0,29}$/.test(supplier_code) ||
+        (registered === "melo" || registered === "digiflazz") && body.provider_code !== supplier_code) throw new HttpException("Kode layanan tidak cocok dengan provider.", 400);
+    if (registered === "digiflazz" && body.active) throw new HttpException("Varian Digiflazz hanya dapat disimpan sebagai draf sampai pemrosesan transaksi aktif.", 400);
+    if (registered === "melo" && fulfillment_mode !== "vipayment") throw new HttpException("Varian Melo memerlukan pengiriman otomatis.", 400);
+    if (registered === "melo" && body.product_slug !== "roblox") throw new HttpException("Varian Melo harus dipetakan ke produk Roblox.", 400);
     const service_quantity = body.service_quantity ?? (body.category === "social" ? 1000 : 1);
     if (!["manual","vipayment"].includes(fulfillment_mode) || !/^[A-Za-z0-9._-]{1,120}$/.test(supplier_code) || !Number.isSafeInteger(service_quantity) || service_quantity < 1 || service_quantity > 10000000 || (["tasks", "apps"].includes(body.category) && (body.provider === "vipayment" || fulfillment_mode !== "manual"))) throw new HttpException("Pemetaan provider atau jumlah layanan tidak valid.",400);
     if (body.cost_price != null && (!Number.isSafeInteger(body.cost_price) || body.cost_price < 0 || body.cost_price > 100000000)) throw new HttpException("Harga modal harus bilangan rupiah antara 0 dan 100.000.000.", 400);
@@ -2775,14 +2796,16 @@ export class AdminController {
       (stored.supplier_code || stored.provider_code) === supplier_code &&
       (stored.fulfillment_mode || "vipayment") === fulfillment_mode &&
       (stored.service_quantity ?? (category === "social" ? 1000 : 1)) === service_quantity;
-    if (active && connected && !sameService) {
-      const source = (await this.catalogReader.list(category,true)).items.find(item=>item.code===supplier_code);
+    const providerCatalogSelected = category === "social" && connected && (stored?.provider_catalog_selected === true || body.provider_catalog_selected === true);
+    if (registered && ((active && (!sameService || providerCatalogSelected && !stored?.provider_catalog_selected)) || !stored && registered === "digiflazz")) {
+      const source = (await this.catalogReader.providerItems(category, registered)).find(item=>item.code===supplier_code);
       if (source?.requiresManualReview && fulfillment_mode !== "manual") throw new HttpException("Layanan ini memerlukan pemrosesan manual oleh tim admin.",400);
       if (!source || (category === "social" && (service_quantity < source.minimum! || service_quantity > source.maximum!))) throw new HttpException("Layanan provider atau jumlah paket tidak tersedia.",400);
+      if (registered === "melo" && service_quantity !== source.serviceQuantity) throw new HttpException("Jumlah Robux harus sesuai SKU Melo.", 400);
     }
     await this.audit(access.id, "product.save", existing?.id ?? id);
     const section = typeof body.section === "string" ? body.section.trim() || null : stored?.section || null;
-    const [row] = await adminDb("managed_products", "?on_conflict=id", "POST", { id: existing?.id ?? id, provider, provider_code, category, product: product.trim(), product_slug, section, name: name.trim(), price, cost_price: body.cost_price ?? null, description: description.trim(), active, deleted_at: null, fulfillment_mode, supplier_code, service_quantity, updated_at: new Date().toISOString() });
+    const [row] = await adminDb("managed_products", "?on_conflict=id", "POST", { id: existing?.id ?? id, provider, provider_code, category, product: product.trim(), product_slug, section, name: name.trim(), price, cost_price: body.cost_price ?? null, description: description.trim(), active, deleted_at: null, fulfillment_mode, supplier_code, service_quantity, ...(providerCatalogSelected ? { provider_catalog_selected: true } : {}), updated_at: new Date().toISOString() });
     if (!row) throw new HttpException("Varian gagal disimpan.", 503);
     return { product: row, published: process.env.ADMIN_CATALOG_ENABLED === "true" };
   }

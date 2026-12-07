@@ -4,8 +4,10 @@ import { mapCatalog, sellingPrice, type CatalogSource, type CatalogItem } from "
 import { presentCatalog, type CatalogCampaign, type ProductReviewSummary } from "./catalog-promotions";
 import { adminDb, managedCatalog } from "../admin/admin-store";
 import { featuredGameSlugs } from "./featured-games";
-import { PusatPanelClient, pusatPanelCatalogEnabled } from "../payments/pusat-panel-client";
+import { PusatPanelClient, pusatPanelCatalogEnabled, pusatPanelConfigured } from "../payments/pusat-panel-client";
 import { MeloClient, meloEnabled, meloLiveEnabled } from "../payments/melo-client";
+import { providerSupportsCategory, supplierProvider, supplierProviders, type SupplierProvider } from "../payments/supplier-provider";
+import { digiflazzCatalogCredentials, loadDigiflazzCatalog } from "./digiflazz-catalog";
 export { sellingPrice } from "./catalog-mapping";
 
 const TTL_MS = 60_000;
@@ -19,25 +21,56 @@ export class CatalogController {
   private failures = new Map<string, number>();
   private melo = new MeloClient();
   private meloCache?: { until: number; items: Promise<CatalogItem[]> };
+  private digiflazzCache?: { until: number; items: Promise<CatalogItem[]>; key: string };
 
   @Get(":category")
   async list(@Param("category") category: string, raw = false) {
     if (category !== "game" && category !== "prepaid" && category !== "apps" && category !== "social" && category !== "tasks") throw new HttpException("Kategori tidak tersedia.", 404);
     if (category === "tasks" || category === "apps") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [] }, raw);
-    const pusatPanel = category === "social" && pusatPanelCatalogEnabled();
+    const provider = category === "social" && pusatPanelCatalogEnabled() ? "pusatpanelsmm" : "vipayment";
+    let feed: CatalogFeed;
+    try { feed = await this.feed(category, provider); }
+    catch (error) {
+      if (raw || process.env.ADMIN_CATALOG_ENABLED !== "true") throw error;
+      feed = { source: provider, updatedAt: new Date().toISOString(), items: [] };
+    }
+    return this.present(category, feed, raw);
+  }
+
+  providers(category: string) {
+    return supplierProviders.filter(provider => providerSupportsCategory(provider, category)).map(provider => ({
+      provider,
+      configured: provider === "digiflazz" ? !!digiflazzCatalogCredentials()
+        : provider === "melo" ? meloEnabled()
+        : provider === "pusatpanelsmm" ? pusatPanelConfigured()
+        : !!(process.env.VIPAYMENT_API_ID?.trim() && process.env.VIPAYMENT_API_KEY?.trim()),
+    }));
+  }
+
+  async providerItems(category: string, provider: SupplierProvider): Promise<CatalogItem[]> {
+    if (!this.providers(category).some(option => option.provider === provider && option.configured)) {
+      throw new HttpException("Provider belum dikonfigurasi atau tidak mendukung kategori ini.", 503);
+    }
+    if (provider === "melo") return this.meloItems();
+    if (provider === "digiflazz") return (await this.digiflazzItems()).filter(item => item.category === category);
+    return (await this.feed(category as CatalogSource, provider)).items;
+  }
+
+  private async feed(category: CatalogSource, provider: CatalogFeed["source"]): Promise<CatalogFeed> {
+    const pusatPanel = provider === "pusatpanelsmm";
     const id = (pusatPanel ? process.env.PUSAT_PANEL_SMM_API_KEY : process.env.VIPAYMENT_API_ID)?.trim();
     const key = (pusatPanel ? process.env.PUSAT_PANEL_SMM_SECRET_KEY : process.env.VIPAYMENT_API_KEY)?.trim();
     if (!id || !key) {
       if (pusatPanel) throw new HttpException("Katalog Pusat Panel SMM belum dikonfigurasi.", 503);
-      if (process.env.ADMIN_CATALOG_ENABLED === "true") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [] }, raw);
+      if (process.env.ADMIN_CATALOG_ENABLED === "true") return { source: "vipayment", updatedAt: new Date().toISOString(), items: [] };
       throw new HttpException("Katalog belum dikonfigurasi.", 503);
     }
     const cacheKey = category + createHash("sha256").update(JSON.stringify([pusatPanel, id, key])).digest("hex");
     const cached = this.cache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) return this.present(category, cached.value, raw);
+    if (cached && cached.expires > Date.now()) return cached.value;
     if ((this.failures.get(cacheKey) ?? 0) > Date.now()) throw new HttpException("Katalog penyedia tidak tersedia. Coba lagi nanti.", 503);
     const pending = this.pending.get(cacheKey);
-    if (pending) return this.present(category, await pending, raw);
+    if (pending) return pending;
     const load = pusatPanel ? this.loadPusatPanel() : this.load(category, id, key);
     const request = load.then(value => {
       if (this.cache.size >= 5) this.cache.clear();
@@ -50,7 +83,20 @@ export class CatalogController {
       throw new HttpException("Katalog penyedia tidak tersedia. Coba lagi nanti.", 503);
     }).finally(() => this.pending.delete(cacheKey));
     this.pending.set(cacheKey, request);
-    return this.present(category, await request, raw);
+    return request;
+  }
+
+  private digiflazzItems() {
+    const credentials = digiflazzCatalogCredentials();
+    if (!credentials) throw new HttpException("Katalog Digiflazz belum dikonfigurasi.", 503);
+    const key = createHash("sha256").update(JSON.stringify(credentials)).digest("hex");
+    if (this.digiflazzCache?.key === key && this.digiflazzCache.until > Date.now()) return this.digiflazzCache.items;
+    const cache = { key, until: Date.now() + 300_000, items: loadDigiflazzCatalog(credentials).catch(() => {
+      cache.until = Date.now() + RETRY_MS;
+      throw new HttpException("Katalog Digiflazz belum dapat dimuat. Coba lagi nanti.", 503);
+    }) };
+    this.digiflazzCache = cache;
+    return cache.items;
   }
 
   private async loadPusatPanel() {
@@ -63,11 +109,11 @@ export class CatalogController {
     const [version] = process.env.ADMIN_CATALOG_ENABLED === "true"
       ? await adminDb<{version: number}>("catalog_versions", `?category=eq.${category}&select=version`) : [];
     if (process.env.ADMIN_CATALOG_ENABLED === "true" && !version) throw new HttpException("Versi katalog belum tersedia.", 503);
-    const [managed, melo] = await Promise.all([
-      managedCatalog(value.items, category),
-      category === "game" && meloEnabled() ? this.meloItems() : Promise.resolve([]),
-    ]);
-    let items = [...managed, ...melo];
+    const melo = category === "game" && meloEnabled() ? await this.meloItems() : [];
+    let items = await managedCatalog(value.items, category, melo, category === "social" ? () => {
+      const alternate = value.source === "vipayment" ? "pusatpanelsmm" : "vipayment";
+      return this.providerItems(category, alternate).catch(() => []);
+    } : undefined, value.source);
     if (category === "tasks" && items.length) {
       const rules = await adminDb<{product_id:string;pricing_unit:NonNullable<CatalogItem["taskPricing"]>["unit"];max_pages:number;max_revisions:number;standard_days:number;base_fee:number|null;price_per_page:number}>(
         "task_price_rules", "?select=product_id,pricing_unit,max_pages,max_revisions,standard_days,base_fee,price_per_page");
@@ -131,7 +177,8 @@ export class CatalogController {
     if (!response.ok) throw new Error("Provider unavailable");
     const result: unknown = await response.json();
     if (!result || typeof result !== "object" || !("result" in result) || result.result !== true || !("data" in result) || !Array.isArray(result.data) || result.data.length > 50000) throw new Error("Invalid provider catalog");
-    const mapped = mapCatalog(category === "prepaid" ? "prepaid" : category === "social" ? "social" : "game", result.data);
+    const mapped = mapCatalog(category === "prepaid" ? "prepaid" : category === "social" ? "social" : "game", result.data)
+      .filter(item => supplierProvider(item.code) === "vipayment");
     const items: CatalogItem[] = mapped.filter(item => item.category === category);
     // Keep every other available provider service importable, but require a human
     // workflow when its destination fields are not supported by automatic fulfillment.
@@ -143,7 +190,7 @@ export class CatalogController {
         if (!value || typeof value !== "object") continue;
         const row = value as Record<string, any>;
         const code = clean(row.code,120), name = clean(row.name || row.service), group = clean(row.game || row.brand,100), cost = Number(row.price?.basic ?? row.price);
-        if (row.status !== "available" || recognized.has(code) || seen.has(code) || !/^[A-Za-z0-9._-]+$/.test(code) || !name || !group || !Number.isSafeInteger(cost) || cost < 1) continue;
+        if (row.status !== "available" || recognized.has(code) || seen.has(code) || !/^[A-Za-z0-9._-]+$/.test(code) || supplierProvider(code) !== "vipayment" || !name || !group || !Number.isSafeInteger(cost) || cost < 1) continue;
         seen.add(code);
         items.push({code,name,displayName:name,category,product:group,productSlug:group.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""),group,type:clean(row.type),brand:group,section:group,price:sellingPrice(cost),providerCost:cost,description:clean(row.description || row.note,2000),fulfillmentMode:"manual",requiresManualReview:true});
       }

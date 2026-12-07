@@ -25,6 +25,7 @@ function setup() {
  const rows=new Map(),rates=new Map(),leases=new Set();let creates=0,beforePatch=null;
  const controller=new PaymentsController();
  controller.identities={resolve:async request=>request.testIdentity??copy(identity)};
+ controller.vipayment={balance:async()=>1000000};
  controller.catalog={list:async()=>({items:[{code:'SKU',price:20000,providerCost:15000,product:'Game',name:'Diamonds'}]})};
  controller.tripay={channels:async()=>[{code:'BRIVA',minimum_amount:1,maximum_amount:1000000}],create:async value=>{creates++;await new Promise(resolve=>setTimeout(resolve,2));return {...copy(detail),merchant_ref:value.id};},detail:async()=>({...copy(detail),status:'PAID'})};
  controller.store={request:async()=>[],rpc:async(name,args)=>{
@@ -298,6 +299,44 @@ test('social checkout validates the destination and quantity and calculates the 
  await assert.rejects(s.controller.create({...input,source:'social',expectedQuantity:500,expectedAmount:3250},req,res),e=>e.getStatus()===400);assert.equal(s.creates(),0);
  await assert.rejects(s.controller.create({...input,source:'social',target:'https://tiktok.com.example.net/@public/video/123',expectedQuantity:500,expectedAmount:3250},req,res),e=>e.getStatus()===400);assert.equal(s.creates(),0);
  await s.controller.create({...input,source:'social',target:'https://www.tiktok.com/@public/video/123',expectedQuantity:500,expectedAmount:3250},req,res);assert.equal(s.read().service_quantity,500);assert.equal(s.read().provider_service_code,'17');assert.equal(s.read().provider_cost,3250);assert.equal(s.read().amount,3250);
+});
+
+test('VIPayment must have enough verified balance before checkout reserves an invoice',async()=>{
+ const {controller,rows,creates}=setup();
+ controller.vipayment.balance=async()=>14999;
+ await assert.rejects(controller.create(input,req,res),error=>error.getStatus()===409 && /Pembayaran belum dibuat/.test(error.message));
+ controller.vipayment.balance=async()=>{throw new Error('profile unavailable');};
+ await assert.rejects(controller.create(input,req,res),error=>error.getStatus()===503 && /Pembayaran belum dibuat/.test(error.message));
+ assert.equal(rows.size,0);
+ assert.equal(creates(),0);
+ controller.vipayment.balance=async()=>15000;
+ await controller.create(input,req,res);
+ assert.equal(creates(),1);
+ controller.vipayment.balance=async()=>0;
+ await controller.create(input,req,res);
+ assert.equal(creates(),1);
+});
+
+test('Pusat Panel checkout uses only its own balance and the supplier cost at the requested quantity',async t=>{
+ const config={PUSAT_PANEL_SMM_FULFILLMENT_ENABLED:'true',PUSAT_PANEL_SMM_API_KEY:'test-key',PUSAT_PANEL_SMM_SECRET_KEY:'test-secret'};
+ const old=Object.fromEntries(Object.keys(config).map(key=>[key,process.env[key]]));
+ t.after(()=>{for(const [key,value] of Object.entries(old)) {if(value===undefined) delete process.env[key]; else process.env[key]=value;}});
+ Object.assign(process.env,config);
+ const {controller,rows,creates,read}=setup();
+ controller.catalog={list:async()=>({items:[{code:'SKU',price:3000,unitPrice:3000,minimum:100,maximum:50000,product:'TikTok',name:'Likes',providerServiceCode:'pusatpanel.17',providerCost:2501,fulfillmentMode:'vipayment'}]})};
+ const social={...input,source:'social',expectedQuantity:1501,expectedAmount:4503};
+ let vipChecks=0;
+ controller.vipayment.balance=async()=>{vipChecks++;return 0;};
+ controller.pusatPanel={balance:async()=>3754};
+ await assert.rejects(controller.create(social,req,res),error=>error.getStatus()===409);
+ assert.equal(rows.size,0);
+ assert.equal(creates(),0);
+ controller.pusatPanel.balance=async()=>3755;
+ await controller.create(social,req,res);
+ assert.equal(vipChecks,0);
+ assert.equal(read().provider_cost,3755);
+ assert.equal(read().provider_service_code,'pusatpanel.17');
+ assert.equal(creates(),1);
 });
 
 test('guest game checkout requires email but allows empty WhatsApp',async()=>{
