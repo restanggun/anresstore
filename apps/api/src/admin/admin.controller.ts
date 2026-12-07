@@ -13,6 +13,8 @@ import { uuid, pageIndex, messageInput } from "../help/conversations.controller"
 import { premiumImage } from "../payments/premium-orders.controller";
 import { qrisForAmount } from "../payments/qris-payload";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import type { HostMonitorSnapshot, HostMonitorStatus } from "@anres/contracts";
 import { TripayClient } from "../payments/tripay-client";
 import { VipaymentClient } from "../payments/vipayment-client";
 import { PaymentStore } from "../payments/payment-store";
@@ -2285,6 +2287,24 @@ export class AdminController {
     await this.audit(access.id,`task.revision.${body.decision}`,revisionId);
     const [row]=await adminDb("rpc/decide_task_revision","","POST",{p_payment:id,p_id:revisionId,p_decision:body.decision,p_note:body.note});
     return {revision:row};
+  }
+
+  @Get("system/host")
+  async hostStatus(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<HostMonitorStatus> {
+    const access = await this.authorize(req, res);
+    this.permit(access, "orders.read");
+    this.permit(access, "payments.read");
+    this.allServices(access);
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const contents = await readFile("/run/anres-monitor/host.json", "utf-8");
+      const { snapshot } = JSON.parse(contents) as { snapshot: HostMonitorSnapshot };
+      const age = Date.now() - Date.parse(snapshot.at);
+      if (!Number.isFinite(age)) return { status: "unavailable" };
+      return { status: age > 180_000 ? "stale" : "current", snapshot };
+    } catch {
+      return { status: "unavailable" };
+    }
   }
 
   @Get("system/operations")

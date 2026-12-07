@@ -5,8 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/anres-store
-ExecStart=/usr/bin/docker compose -f infra/compose.production.yaml exec -T api node scripts/monitor-operations.mjs
+WorkingDirectory=/opt/anresstore
+ExecStart=/usr/bin/docker exec anres-production-api-1 node scripts/monitor-operations.mjs
+TimeoutStartSec=55
 NoNewPrivileges=true
 StandardOutput=journal
 StandardError=journal

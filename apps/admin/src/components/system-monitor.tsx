@@ -1,11 +1,125 @@
-"use client";
-import { useQuery } from "@tanstack/react-query";
-import { adminRequest } from "./workspace-api";
-import { HealthChart } from "./health-chart";
+﻿"use client";
 
-type Check={name:string;count:number;severity:"critical"|"warning"};
-type Status={at:string;status:"ok"|"attention";checks:Check[]};
-export function SystemMonitor({samples,refresh,fetching}:{samples:{at:number;latency:number|null}[];refresh:()=>Promise<unknown>;fetching:boolean}){
-  const query=useQuery<Status>({queryKey:["system-operations"],queryFn:()=>adminRequest("system/operations"),refetchInterval:60000});
-  return <div className="system-monitor"><div className="workspace-heading"><div><h1>Status sistem</h1><p>Waktu respons API dan antrean transaksi produksi yang memerlukan perhatian.</p></div><button className="outline-button" disabled={fetching||query.isFetching} onClick={()=>void Promise.all([refresh(),query.refetch()])}>Periksa sekarang</button></div><HealthChart samples={samples}/><section className="panel"><div className="panel-heading"><div><h2>Antrean operasional</h2><p>{query.data?`Diperiksa ${new Date(query.data.at).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})} WIB · ${query.data.status==="ok"?"Tidak ada antrean bermasalah":"Ada antrean yang perlu diperiksa"}`:"Data live dari database"}</p></div></div>{query.isPending?<p role="status">Memeriksa database...</p>:query.error?<p role="alert">{query.error.message} <button className="outline-button" onClick={()=>void query.refetch()}>Coba lagi</button></p>:<div className="system-checks">{query.data?.checks.map(check=><div key={check.name} className={check.count>0?`system-check ${check.severity}`:"system-check"}><span>{check.name}</span><strong>{check.count.toLocaleString("id-ID")}</strong></div>)}</div>}<p className="system-monitor-note">Angka ini menunjukkan kondisi saat pemeriksaan. Buka pesanan dan pembayaran untuk menindaklanjuti; pemeriksaan browser berhenti saat halaman ditutup.</p></section></div>;
+import type { HostMonitorSnapshot, HostMonitorStatus } from "@anres/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { Activity, Cpu, HardDrive, MemoryStick, RefreshCw } from "lucide-react";
+import { HealthChart } from "./health-chart";
+import { adminRequest } from "./workspace-api";
+
+type Check = { name: string; count: number; severity: "critical" | "warning" };
+type Operations = { at: string; status: "ok" | "attention"; checks: Check[] };
+
+const serviceNames = {
+  storefront: "Toko",
+  auth: "Login",
+  app: "Aplikasi",
+  admin: "Dashboard admin",
+  api: "API",
+};
+
+const alertNames: Record<string, string> = {
+  disk_warning: "Disk terpakai 80% atau lebih",
+  disk_critical: "Disk terpakai 90% atau lebih",
+  cpu_sustained: "CPU minimal 85% selama 10 menit",
+};
+
+const number = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
+const date = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" });
+const gib = (bytes: number) => number.format(bytes / 1024 ** 3);
+
+function HostMetrics({ snapshot }: { snapshot: HostMonitorSnapshot }) {
+  const memoryUsed = snapshot.memoryTotal - snapshot.memoryAvailable;
+  const metrics = [
+    { name: "CPU", icon: Cpu, value: snapshot.cpuPercent, tone: snapshot.alerts.includes("cpu_sustained") ? "warning" : "normal", detail: `${snapshot.cpuCores} vCPU · Load 1 menit ${number.format(snapshot.load1)}` },
+    { name: "RAM", icon: MemoryStick, value: Math.round(memoryUsed / snapshot.memoryTotal * 100), tone: "normal", detail: `${gib(memoryUsed)} dari ${gib(snapshot.memoryTotal)} GiB terpakai` },
+    { name: "Disk", icon: HardDrive, value: snapshot.diskPercent, tone: snapshot.diskPercent >= 90 ? "critical" : snapshot.diskPercent >= 80 ? "warning" : "normal", detail: `${gib(snapshot.diskAvailable)} GiB tersedia dari ${gib(snapshot.diskTotal)} GiB` },
+  ];
+
+  return <div className="system-metrics">
+    {metrics.map(({ name, icon: Icon, value, tone, detail }) => <div key={name} className={`system-metric ${tone}`}>
+      <span><Icon size={17} aria-hidden="true"/>{name}</span>
+      <strong>{value === null ? "—" : `${value}%`}</strong>
+      {value !== null && <meter min={0} max={100} value={value} aria-label={`Pemakaian ${name}`}/>}
+      <small>{detail}</small>
+    </div>)}
+  </div>;
+}
+
+export function SystemMonitor({ samples, refresh, fetching }: {
+  samples: { at: number; latency: number | null }[];
+  refresh: () => Promise<unknown>;
+  fetching: boolean;
+}) {
+  const operations = useQuery<Operations>({
+    queryKey: ["system-operations"],
+    queryFn: ({ signal }) => adminRequest("system/operations", "GET", undefined, signal),
+    refetchInterval: 60_000,
+  });
+  const host = useQuery<HostMonitorStatus>({
+    queryKey: ["system-host"],
+    queryFn: ({ signal }) => adminRequest("system/host", "GET", undefined, signal),
+    refetchInterval: 60_000,
+  });
+  const busy = fetching || operations.isFetching || host.isFetching;
+  const snapshot = host.data && host.data.status !== "unavailable" ? host.data.snapshot : null;
+  const stale = Boolean(snapshot && (host.isError || host.data?.status === "stale"));
+  const affectedServices = snapshot?.services.filter(service => !service.ok).length ?? 0;
+  const attention = Boolean(snapshot && (snapshot.alerts.length || affectedServices));
+  const checks = operations.data?.checks;
+  const flaggedChecks = checks?.filter(check => check.count > 0).length ?? 0;
+
+  return <div className="system-monitor">
+    <div className="workspace-heading system-heading">
+      <div><h1>Status sistem</h1><p>Pantau VPS, ketersediaan layanan, dan antrean transaksi produksi.</p></div>
+      <button type="button" className="outline-button" disabled={busy} onClick={() => void Promise.all([refresh(), operations.refetch(), host.refetch()])}>
+        <RefreshCw size={15} aria-hidden="true"/>{busy ? "Memeriksa…" : "Periksa sekarang"}
+      </button>
+    </div>
+
+    <section className="panel system-host" aria-labelledby="system-host-title">
+      <div className="panel-heading system-section-heading">
+        <div><h2 id="system-host-title">Kesehatan VPS</h2>
+          <p>{snapshot ? <><time dateTime={snapshot.at}>{date.format(new Date(snapshot.at))} WIB</time> · Sampel setiap menit</> : "Pemakaian CPU, RAM, dan disk"}</p>
+        </div>
+        {snapshot && <span className={`system-state ${stale || attention ? "warning" : "normal"}`}>
+          <Activity size={14} aria-hidden="true"/>{stale ? "Data lama" : attention ? "Perlu perhatian" : "Normal"}
+        </span>}
+      </div>
+      {host.isPending ? <p className="system-message" role="status">Memuat data VPS…</p> : snapshot ? <>
+        <HostMetrics snapshot={snapshot}/>
+        {stale && <p className="system-message" role="status">Sampel terbaru belum tersedia. Angka di atas berasal dari pemeriksaan terakhir.</p>}
+        {snapshot.alerts.length > 0 && <ul className="system-alerts">
+          {snapshot.alerts.map(alert => <li key={alert}>{alertNames[alert] ?? `${serviceNames[alert.slice(8) as keyof typeof serviceNames] ?? "Layanan"} gagal tiga kali berturut-turut`}</li>)}
+        </ul>}
+        <div className="system-services">
+          <div><h3>Ketersediaan layanan</h3><p>Pemeriksaan URL publik dari VPS</p></div>
+          <ul>
+            {snapshot.services.map(service => <li key={service.id}>
+              <span>{serviceNames[service.id]}</span>
+              <span className={`system-state ${service.ok ? "normal" : "critical"}`}>{service.ok ? "Terjangkau" : "Gagal"}</span>
+              <span className="system-latency">{service.ok ? `${service.latencyMs} ms` : service.code ? `HTTP ${service.code}` : "Tanpa respons"}</span>
+            </li>)}
+          </ul>
+        </div>
+      </> : <p className="system-message" role="status">{host.isError ? "Data pemantauan VPS gagal dimuat." : "Pemantau VPS belum menghasilkan sampel."}</p>}
+    </section>
+
+    <HealthChart samples={samples}/>
+
+    <section className="panel" aria-labelledby="system-operations-title">
+      <div className="panel-heading system-section-heading">
+        <div><h2 id="system-operations-title">Antrean operasional</h2>
+          <p>{operations.data ? <>Diperiksa <time dateTime={operations.data.at}>{date.format(new Date(operations.data.at))} WIB</time></> : "Pembayaran dan pemenuhan pesanan"}</p>
+        </div>
+        {checks && !operations.isError && <span className={`system-state ${flaggedChecks ? "warning" : "normal"}`}>{flaggedChecks ? `${flaggedChecks} pemeriksaan perlu ditinjau` : "Tidak ada masalah"}</span>}
+      </div>
+      {operations.isPending ? <p className="system-message" role="status">Memeriksa database…</p> :
+        operations.isError ? <p className="system-message" role="alert">{operations.error.message}</p> :
+        <div className="system-checks">
+          {checks?.map(check => <div key={check.name} className={`system-check ${check.count ? check.severity : ""}`}>
+            <span>{check.name}</span><strong>{number.format(check.count)}</strong>
+          </div>)}
+        </div>}
+    </section>
+  </div>;
 }

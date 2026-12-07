@@ -1,0 +1,15 @@
+[Unit]
+Description=Collect Anres VPS health metrics and service checks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/anresstore/scripts/monitor-host.py
+StateDirectory=anres-monitor
+StateDirectoryMode=0755
+TimeoutStartSec=25
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

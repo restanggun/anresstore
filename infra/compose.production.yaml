@@ -61,6 +61,8 @@ services:
     restart: unless-stopped
   api:
     <<: *runtime
+    volumes:
+      - /var/lib/anres-monitor:/run/anres-monitor:ro
     build:
       context: ..
       dockerfile: infra/Dockerfile
