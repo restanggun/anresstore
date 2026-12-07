@@ -1,5 +1,6 @@
 export const storeSummary = "Anres Store adalah toko online untuk kebutuhan digital sehari-hari.";
 export const storeTagline = "Kebutuhan digital dalam satu tempat.";
+export const storeWhatsApp = "https://wa.me/6285129354014";
 export const supportSummary = "Cari jawaban tentang katalog, akun, pembayaran, dan pesanan. Untuk bantuan langsung, buat tiket dan chat dengan tim CS.";
 
 export const orderingFaq = [

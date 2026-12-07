@@ -29,10 +29,18 @@ type LandingData = {
 };
 
 function LandingReviews({ reviews }: { reviews: LandingData["stats"]["recentReviews"] }) {
-  const scrollable = reviews.length > 2;
-  const [viewportRef, carousel] = useEmblaCarousel({ align: "start", loop: scrollable });
+  const [viewportRef, carousel] = useEmblaCarousel({ align: "start", loop: reviews.length > 2 });
+  const [scrollable, setScrollable] = useState(false);
   const carouselRef = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
+
+  useEffect(() => {
+    if (!carousel) return;
+    const updateScrollable = () => setScrollable(carousel.scrollSnapList().length > 1);
+    updateScrollable();
+    carousel.on("reInit", updateScrollable);
+    return () => { carousel.off("reInit", updateScrollable); };
+  }, [carousel]);
 
   useEffect(() => {
     const region = carouselRef.current;

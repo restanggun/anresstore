@@ -1,12 +1,12 @@
 import Link from "@/components/storefront/domain-link";
 import { categorySlugs } from "@/lib/catalog";
-import { storeTagline } from "@/lib/store-copy";
+import { storeTagline, storeWhatsApp } from "@/lib/store-copy";
 import { categoryInfo } from "@/lib/storefront";
 import { Brand } from "./brand";
 import "./site-footer.css";
 
 const socialLinks = [
-  { name: "WhatsApp", icon: "whatsapp", href: "https://wa.me/6285129354014" },
+  { name: "WhatsApp", icon: "whatsapp", href: storeWhatsApp },
   { name: "Instagram", icon: "instagram", href: "https://www.instagram.com/anres_store/" },
   { name: "TikTok", icon: "tiktok", href: "https://www.tiktok.com/@anres_store" },
 ] as const;

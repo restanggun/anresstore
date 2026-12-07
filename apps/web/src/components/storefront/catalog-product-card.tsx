@@ -4,6 +4,7 @@ import { AppWindow, ArrowUpRight, FileText, Gamepad2, Smartphone, Star, Users, W
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { TextGenerateEffect } from "@/components/ui/text-generate-effect";
+import { catalogProductTitle } from "@/lib/catalog";
 
 export const gameArtwork: Record<string, string> = {
   "Mobile Legends": "/brand/games/mobile-legends.png", "Free Fire": "/brand/games/free-fire.png", Roblox: "/brand/games/roblox.png",
@@ -23,6 +24,7 @@ const appSlugs: Record<string, string> = {
   Zoom: "zoom", Loklok: "loklok", Claude: "claude-ai", "Claude AI": "claude-ai",
   iQIYI: "iqiyi", PicsArt: "picsart", Vidio: "vidio", Canva: "canva",
   CapCut: "capcut", ChatGPT: "chatgpt", Gemini: "gemini", "Alight Motion": "alight-motion",
+  "Disney+": "disney", Netflix: "netflix",
 };
 export const appArtwork: Record<string, string> = Object.fromEntries(
   Object.entries(appSlugs).map(([name, slug]) => [name, `/brand/apps/${slug}-icon.webp`]),
@@ -41,7 +43,7 @@ export const artwork: Record<string, string> = {
   ...gameArtwork,
   ...appArtwork,
   ...socialArtwork,
-  Netflix: "/brand/products/netflix.svg", Spotify: "/brand/products/spotify.svg",
+  Spotify: "/brand/products/spotify.svg",
 };
 export const gameDevelopers: Record<string, string> = {
   "Mobile Legends": "Moonton",
@@ -89,6 +91,7 @@ export function CatalogProductCard({ name, category, developer, pinned = false, 
   const Icon = icons[category] ?? AppWindow;
   const PpobIcon = ({ "Pulsa": Smartphone, "Paket data": Wifi, "Token listrik": Zap, "E-wallet": Wallet } as Record<string, typeof Smartphone>)[name] ?? Smartphone;
   const image = artwork[name];
+  const title = catalogProductTitle(name, category);
   const social = category === "Booster media sosial";
   const cover = category === "Top up game" ? gameCoverArtwork[name] : category === "Aplikasi premium" ? appCoverArtwork[name] : undefined;
   const video = category === "Top up game" ? gamePreviews[name] : undefined;
@@ -114,7 +117,7 @@ export function CatalogProductCard({ name, category, developer, pinned = false, 
     whileHover={reduce ? undefined : { y: -4 }} whileTap={reduce ? undefined : { scale: .99 }}>
     <span className="catalog-product-art-wrap"><span className={`catalog-product-art${category === "PPOB" ? " catalog-product-art-ppob" : category === "Aplikasi premium" ? " catalog-product-art-apps" : social ? " catalog-product-art-social" : ""}`} aria-hidden="true">{category === "PPOB" ? <span className="ppob-thumbnail"><PpobIcon size={46} strokeWidth={1.5}/></span> : cover ? <img className="catalog-product-cover" src={cover} alt="" loading="lazy"/> : social && image ? <span className="social-thumbnail"><img src={image} alt="" loading="lazy"/></span> : image ? <img src={image} alt="" loading="lazy"/> : <Icon size={38} strokeWidth={1.5} />}{preview && video && <video ref={videoRef} className={`catalog-product-video${videoReady ? " is-ready" : ""}`} src={video} poster={cover} muted loop playsInline preload="metadata" onCanPlay={() => setVideoReady(true)} onLoadedData={() => setVideoReady(true)} onError={stopPreview}/>} {pinned && <span className="catalog-product-pin"><Star size={17} fill="currentColor" strokeWidth={1.8}/></span>}</span>{ratingCount > 0 && <span className="catalog-product-rating" aria-label={`Rating ${averageRating.toFixed(1)} dari 5, ${ratingCount} ulasan`}><Star size={13} fill="currentColor" aria-hidden="true"/>{averageRating.toFixed(1)} <span>({ratingCount})</span></span>}</span>{pinned && <span className="sr-only">Produk pilihan. </span>}
     <span className="catalog-product-content">
-      {category === "PPOB" ? <span className="catalog-product-game-heading"><span className="catalog-product-game-icon ppob-heading-icon" aria-hidden="true"><PpobIcon size={22}/></span><span className="catalog-product-game-copy"><TextGenerateEffect as="strong" words={name} className="catalog-product-title" duration={.22} revealOnView/><span className="catalog-product-developer">PPOB</span></span></span> : (cover || social) && image ? <span className="catalog-product-game-heading"><span className="catalog-product-game-icon" aria-hidden="true"><img src={image} alt="" loading="lazy"/></span><span className="catalog-product-game-copy"><TextGenerateEffect as="strong" words={name} className="catalog-product-title" duration={.22} revealOnView/>{(developer || gameDevelopers[name] || category === "Aplikasi premium" || social) && <span className="catalog-product-developer">{developer || gameDevelopers[name] || category}</span>}</span></span> : <TextGenerateEffect as="strong" words={name} className="catalog-product-title" duration={.22} revealOnView/>}
+      {category === "PPOB" ? <span className="catalog-product-game-heading"><span className="catalog-product-game-icon ppob-heading-icon" aria-hidden="true"><PpobIcon size={22}/></span><span className="catalog-product-game-copy"><TextGenerateEffect as="strong" words={title} className="catalog-product-title" duration={.22} revealOnView/><span className="catalog-product-developer">PPOB</span></span></span> : (cover || social) && image ? <span className="catalog-product-game-heading"><span className="catalog-product-game-icon" aria-hidden="true"><img src={image} alt="" loading="lazy"/></span><span className="catalog-product-game-copy"><TextGenerateEffect as="strong" words={title} className="catalog-product-title" duration={.22} revealOnView/>{(developer || gameDevelopers[name] || category === "Aplikasi premium" || social) && <span className="catalog-product-developer">{developer || gameDevelopers[name] || category}</span>}</span></span> : <TextGenerateEffect as="strong" words={title} className="catalog-product-title" duration={.22} revealOnView/>}
       {!cover && (!social || !image) && category !== "PPOB" && (category === "Top up game" ? (developer || gameDevelopers[name]) && <span className="catalog-product-developer">{developer || gameDevelopers[name]}</span> : <span className="catalog-product-category">{category}</span>)}
       <span className="catalog-product-action">{label}<ArrowUpRight size={16}/></span>
     </span>

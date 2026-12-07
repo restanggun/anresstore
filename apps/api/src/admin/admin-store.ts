@@ -1,6 +1,7 @@
 import { featuredGameSlugs } from "../catalog/featured-games";
 import { HttpException } from "@nestjs/common";
 import type { CatalogItem } from "../catalog/catalog-mapping";
+import { isPusatPanelCode } from "../payments/pusat-panel-client";
 
 export async function adminDb<T = Record<string, unknown>>(table: string, query: string, method = "GET", body?: unknown): Promise<T[]> {
   const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
@@ -40,7 +41,9 @@ export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], cate
     if (!row.active || row.deleted_at) { result.delete(code); continue; }
     // An admin override may change presentation and price, never supplier availability.
     const original = sources.get(row.supplier_code || row.provider_code);
-    if (row.provider === "vipayment" && !original) continue;
+    const supplierCode = row.supplier_code || row.provider_code;
+    const connected = row.provider === "vipayment" || row.provider === "pusatpanelsmm";
+    if (connected && (!original || isPusatPanelCode(supplierCode) !== (row.provider === "pusatpanelsmm"))) continue;
     const quantity = row.service_quantity || original?.serviceQuantity || 1;
     if (category === "social" && original && (quantity < original.minimum! || quantity > original.maximum!)) continue;
     const section = row.section?.trim() || original?.section || (row.category === "tasks" ? "Paket tugas" : row.category === "apps" ? "Pilihan akses" : row.category === "social" ? "Pilihan layanan" : "Paket lainnya");
@@ -49,7 +52,7 @@ export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], cate
       : row.name;
     result.set(code, { ...original, code, category: row.category, name: row.name, displayName, product: row.product,
       productSlug: row.product_slug, price: row.price, description: row.description, group: original?.group ?? row.product,
-      type: original?.type ?? row.category, brand: original?.brand ?? row.product, section, fulfillmentMode: ["tasks", "apps"].includes(row.category) || original?.requiresManualReview ? "manual" : row.provider === "vipayment" ? (row.fulfillment_mode || "vipayment") : "manual", providerServiceCode: row.supplier_code || row.provider_code, serviceQuantity: quantity, unitPrice: original?.unitPrice, minimum: original?.minimum, maximum: original?.maximum, providerCost: original?.providerCost });
+      type: original?.type ?? row.category, brand: original?.brand ?? row.product, section, fulfillmentMode: ["tasks", "apps"].includes(row.category) || original?.requiresManualReview ? "manual" : connected ? (row.fulfillment_mode || "vipayment") : "manual", providerServiceCode: supplierCode, serviceQuantity: quantity, unitPrice: original?.unitPrice, minimum: original?.minimum, maximum: original?.maximum, providerCost: original?.providerCost });
   }
   return [...result.values()].sort((a, b) => a.product.localeCompare(b.product) || a.price - b.price);
 }

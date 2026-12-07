@@ -4,33 +4,39 @@ import { mapCatalog, sellingPrice, type CatalogSource, type CatalogItem } from "
 import { presentCatalog, type CatalogCampaign, type ProductReviewSummary } from "./catalog-promotions";
 import { adminDb, managedCatalog } from "../admin/admin-store";
 import { featuredGameSlugs } from "./featured-games";
+import { PusatPanelClient, pusatPanelCatalogEnabled } from "../payments/pusat-panel-client";
 export { sellingPrice } from "./catalog-mapping";
 
 const TTL_MS = 60_000;
 const RETRY_MS = 10_000;
+type CatalogFeed = { source: "vipayment" | "pusatpanelsmm"; updatedAt: string; items: CatalogItem[] };
 
 @Controller("catalog")
 export class CatalogController {
-  private cache = new Map<string, { expires: number; value: Awaited<ReturnType<CatalogController["load"]>> }>();
-  private pending = new Map<string, ReturnType<CatalogController["load"]>>();
+  private cache = new Map<string, { expires: number; value: CatalogFeed }>();
+  private pending = new Map<string, Promise<CatalogFeed>>();
   private failures = new Map<string, number>();
 
   @Get(":category")
   async list(@Param("category") category: string, raw = false) {
     if (category !== "game" && category !== "prepaid" && category !== "apps" && category !== "social" && category !== "tasks") throw new HttpException("Kategori tidak tersedia.", 404);
-    if (category === "tasks" || category === "apps") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [], products: [] }, raw);
-    const id = process.env.VIPAYMENT_API_ID?.trim(), key = process.env.VIPAYMENT_API_KEY?.trim();
+    if (category === "tasks" || category === "apps") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [] }, raw);
+    const pusatPanel = category === "social" && pusatPanelCatalogEnabled();
+    const id = (pusatPanel ? process.env.PUSAT_PANEL_SMM_API_KEY : process.env.VIPAYMENT_API_ID)?.trim();
+    const key = (pusatPanel ? process.env.PUSAT_PANEL_SMM_SECRET_KEY : process.env.VIPAYMENT_API_KEY)?.trim();
     if (!id || !key) {
-      if (process.env.ADMIN_CATALOG_ENABLED === "true") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [], products: [] }, raw);
+      if (pusatPanel) throw new HttpException("Katalog Pusat Panel SMM belum dikonfigurasi.", 503);
+      if (process.env.ADMIN_CATALOG_ENABLED === "true") return this.present(category, { source: "vipayment", updatedAt: new Date().toISOString(), items: [] }, raw);
       throw new HttpException("Katalog belum dikonfigurasi.", 503);
     }
-    const cacheKey = category + createHash("sha256").update(JSON.stringify([id, key])).digest("hex");
+    const cacheKey = category + createHash("sha256").update(JSON.stringify([pusatPanel, id, key])).digest("hex");
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expires > Date.now()) return this.present(category, cached.value, raw);
     if ((this.failures.get(cacheKey) ?? 0) > Date.now()) throw new HttpException("Katalog penyedia tidak tersedia. Coba lagi nanti.", 503);
     const pending = this.pending.get(cacheKey);
     if (pending) return this.present(category, await pending, raw);
-    const request = this.load(category, id, key).then(value => {
+    const load = pusatPanel ? this.loadPusatPanel() : this.load(category, id, key);
+    const request = load.then(value => {
       if (this.cache.size >= 5) this.cache.clear();
       this.cache.set(cacheKey, { value, expires: Date.now() + TTL_MS });
       this.failures.delete(cacheKey);
@@ -44,7 +50,12 @@ export class CatalogController {
     return this.present(category, await request, raw);
   }
 
-  private async present(category: string, value: Awaited<ReturnType<CatalogController["load"]>>, raw = false) {
+  private async loadPusatPanel() {
+    const items = mapCatalog("social", await new PusatPanelClient().services());
+    return { source: "pusatpanelsmm" as const, updatedAt: new Date().toISOString(), items };
+  }
+
+  private async present(category: string, value: CatalogFeed, raw = false) {
     if (raw) return { ...presentCatalog(value), catalogRevision: null };
     const [version] = process.env.ADMIN_CATALOG_ENABLED === "true"
       ? await adminDb<{version: number}>("catalog_versions", `?category=eq.${category}&select=version`) : [];

@@ -1,4 +1,5 @@
 import { manualQrisImage } from "./manual-qris";
+import { isPusatPanelCode, pusatPanelDispatchEnabled } from "./pusat-panel-client";
 import { Body, Controller, Get, HttpCode, HttpException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { OnModuleInit, OnModuleDestroy, RawBodyRequest } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
@@ -268,7 +269,10 @@ export class PaymentsController implements OnModuleInit, OnModuleDestroy {
     const fulfillmentMode = body.source === "tasks" || body.source === "apps" ? "manual" : product.fulfillmentMode || (body.code.startsWith("managed.") ? "manual" : "vipayment");
     if (fulfillmentMode === "vipayment") {
       if (!Number.isSafeInteger(product.providerCost) || Number(product.providerCost) <= 0) throw new HttpException("Harga supplier belum terverifikasi. Muat ulang produk.", 503);
-      if ((mode === "live" || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true") && (process.env.VIPAYMENT_FULFILLMENT_ENABLED !== "true" || !process.env.VIPAYMENT_API_ID?.trim() || !process.env.VIPAYMENT_API_KEY?.trim())) throw new HttpException("Pengiriman produk sedang tidak tersedia. Pembayaran belum dibuat.", 503);
+      const dispatchEnabled = body.source === "social" && isPusatPanelCode(product.providerServiceCode ?? "")
+        ? pusatPanelDispatchEnabled()
+        : process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
+      if ((mode === "live" || process.env.VIPAYMENT_SANDBOX_FULFILLMENT_ENABLED === "true") && !dispatchEnabled) throw new HttpException("Pengiriman produk sedang tidak tersedia. Pembayaran belum dibuat.", 503);
     }
     const serviceQuantity = body.source === "social" ? body.expectedQuantity : product.serviceQuantity || 1;
     if (body.source === "social" && (!Number.isSafeInteger(serviceQuantity) || serviceQuantity! < (product.minimum ?? product.serviceQuantity ?? 1) || serviceQuantity! > (product.maximum ?? product.serviceQuantity ?? 1))) throw new HttpException("Jumlah item di luar batas layanan. Periksa kembali jumlah minimum dan maksimum.",400);

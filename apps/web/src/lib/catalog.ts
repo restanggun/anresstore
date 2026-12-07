@@ -13,6 +13,9 @@ export type CatalogFeed = { items: CatalogItem[]; products: Omit<CatalogProduct,
 export const categorySlugs: Record<CatalogKind, string> = { "Top up game": "top-up-game", PPOB: "ppob", "Booster media sosial": "sosial-media", "Aplikasi premium": "aplikasi-premium", "Joki tugas": "format-tugas" };
 export const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export const money = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
+export function catalogProductTitle(name: string, category: string | null) {
+  return category === "Aplikasi premium" && (name === "Disney+" || name === "Netflix") ? `${name} Premium` : name;
+}
 export function publicOrderDetails(details: string, category: string): string {
   if (!["Top up game","PPOB","Aplikasi premium"].includes(category)) return details;
   const parts=details.split(" · ");

@@ -1,3 +1,4 @@
+import { isPusatPanelCode, pusatPanelCatalogEnabled, pusatPanelDispatchEnabled } from "../payments/pusat-panel-client";
 import { invoiceManagement, invoiceProof, manageInvoice } from "./invoice-management";
 import { featuredGameSlugs } from "../catalog/featured-games";
 import { isReviewRating } from "../catalog/review-rating";
@@ -426,7 +427,8 @@ export class AdminController {
     let source: Awaited<ReturnType<CatalogController["list"]>> | null = null;
     try { source = await this.catalogReader.list(category, true); } catch { /* Saved variants remain manageable while the provider is unavailable. */ }
     const items = (source?.items || []).filter(item => !access.productSlugs.length || access.productSlugs.includes(item.productSlug)).map(item=>({...item,defaultPublished:!item.requiresManualReview && (category === "game" ? featuredGameSlugs.includes(item.productSlug) : category !== "social")}));
-    return { items, managed, providerAvailable: !!source, published: process.env.ADMIN_CATALOG_ENABLED === "true", canWrite: access.permissions.includes("*") || access.permissions.includes("products.write") };
+    const catalogProvider = category === "social" && pusatPanelCatalogEnabled() ? "pusatpanelsmm" : "vipayment";
+    return { items, managed, catalogProvider, providerAvailable: !!source, published: process.env.ADMIN_CATALOG_ENABLED === "true", canWrite: access.permissions.includes("*") || access.permissions.includes("products.write") };
   }
 
   private assistantTools(access: Awaited<ReturnType<AdminController["authorize"]>>): AssistantTool[] {
@@ -1296,12 +1298,13 @@ export class AdminController {
     const item = matches[0];
     if (!item) return { text: "SKU itu tidak ditemukan pada katalog provider yang tersedia. Gunakan Cari produk atau impor varian dari dashboard terlebih dahulu.", section: "catalog" };
     this.product(access, item.productSlug);
-    const [existing] = await adminDb<ManagedProduct>("managed_products", `?provider=eq.vipayment&category=eq.${category}&provider_code=eq.${encodeURIComponent(item.code)}&select=id,active,deleted_at&limit=1`);
+    const provider = source.source;
+    const [existing] = await adminDb<ManagedProduct>("managed_products", `?provider=eq.${provider}&category=eq.${category}&provider_code=eq.${encodeURIComponent(item.code)}&select=id,active,deleted_at&limit=1`);
     if (existing) return { text: existing.active && !existing.deleted_at ? `Varian ${item.name} sudah ada dan aktif. Gunakan Kelola katalog untuk mengubahnya.` : `Varian ${item.name} sudah tercatat tetapi disembunyikan. Gunakan Kelola katalog dengan tindakan show atau restore.`, section: "catalog" };
     const fulfillmentMode = item.requiresManualReview ? "manual" : "vipayment";
     const quantity = category === "social" ? item.minimum ?? item.serviceQuantity ?? 1 : item.serviceQuantity ?? 1;
     const payload: ManagedProduct = {
-      id: randomUUID(), provider: "vipayment", provider_code: item.code, category, product: item.product,
+      id: randomUUID(), provider, provider_code: item.code, category, product: item.product,
       product_slug: item.productSlug, section: item.section ?? null, name: item.name, price: Number(price),
       cost_price: item.providerCost ?? null, description: item.description ?? "", active: true,
       fulfillment_mode: fulfillmentMode, supplier_code: item.code, service_quantity: quantity,
@@ -1929,6 +1932,23 @@ export class AdminController {
     return {ok:true};
   }
 
+  @Post("fulfillment/:id/reorder")
+  async reorderProvider(@Param("id") id: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res, true);
+    this.permit(access, "orders.write");
+    this.allServices(access);
+    if (!uuid(id)) throw new HttpException("ID pesanan tidak valid.", 400);
+    const [delivery] = await adminDb<{ provider_code: string }>("live_transactions", `?id=eq.${id}&select=provider_code`);
+    if (!delivery) throw new HttpException("Pesanan tidak ditemukan.", 404);
+    const enabled = isPusatPanelCode(delivery.provider_code) ? pusatPanelDispatchEnabled() :
+      process.env.VIPAYMENT_FULFILLMENT_ENABLED === "true" && process.env.VIPAYMENT_STATUS_POLLING_ENABLED !== "false" &&
+      !!process.env.VIPAYMENT_API_ID?.trim() && !!process.env.VIPAYMENT_API_KEY?.trim();
+    if (!enabled) throw new HttpException("Pengiriman ke provider sedang dijeda atau belum dikonfigurasi.", 409);
+    const [queued] = await adminDb("rpc/admin_queue_provider_reorder", "", "POST", { p_id: id, p_actor: access.id });
+    if (!queued) throw new HttpException("Pesanan tidak memenuhi syarat reorder atau sudah pernah diulang.", 409);
+    return { queued: true };
+  }
+
   private canManageInvoices(access: { permissions: string[]; categories: string[]; productSlugs: string[] }) {
     return ["game", "prepaid", "apps", "social", "tasks"].every(category => access.categories.includes(category)) && !access.productSlugs.length &&
       (access.permissions.includes("*") || ["orders.read", "orders.write", "payments.read"].every(permission => access.permissions.includes(permission)));
@@ -1983,11 +2003,12 @@ export class AdminController {
     if (search !== undefined && (typeof search !== "string" || search.length > 200)) {
       throw new HttpException("Kata kunci tidak valid.", 400);
     }
-    const fields = "id,invoice_number,created_at,updated_at,category,product_name,provider_code,target,target_zone,amount,payment_method,payment_reference,payment_status,fulfillment_status,provider_reference,provider_note,payment_mode,review_required,fulfillment_mode,service_quantity,customer_name,customer_email,customer_phone,manual_kind,source";
+    const fields = "id,invoice_number,created_at,updated_at,category,product_name,provider_code,target,target_zone,amount,payment_method,payment_reference,payment_status,fulfillment_status,provider_reference,provider_note,payment_mode,review_required,fulfillment_mode,service_quantity,customer_name,customer_email,customer_phone,manual_kind,source,provider_can_reorder,provider_reordered_at";
     const rows = await adminDb("rpc/admin_list_transactions", `?select=${fields}`, "POST", {
       p_view: view, p_status: filter, p_search: search?.trim() ?? "", p_page: index,
     });
-    return { rows: rows.slice(0, 50), hasMore: rows.length > 50, page: index, canManageInvoices: this.canManageInvoices(access) };
+    const canReorder = access.permissions.includes("*") || access.permissions.includes("orders.write");
+    return { rows: rows.slice(0, 50), hasMore: rows.length > 50, page: index, canManageInvoices: this.canManageInvoices(access), canReorder };
   }
 
   @Get("invoices/:invoice")
@@ -2712,8 +2733,11 @@ export class AdminController {
       typeof body.description !== "string" || body.description.length > 2000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body.description)) throw new HttpException("Periksa data produk, kode provider, slug, dan harga rupiah.", 400);
     this.category(access, body.category);
     this.product(access, body.product_slug);
-    const fulfillment_mode = body.provider === "vipayment" ? (body.fulfillment_mode || "vipayment") : "manual";
+    const connected = body.provider === "vipayment" || body.provider === "pusatpanelsmm";
+    const fulfillment_mode = connected ? (body.fulfillment_mode || "vipayment") : "manual";
     const supplier_code = body.supplier_code || body.provider_code;
+    if (body.provider === "pusatpanelsmm" && (body.category !== "social" || !/^pusatpanel\.[1-9]\d{0,29}$/.test(supplier_code)) ||
+        body.provider === "vipayment" && isPusatPanelCode(supplier_code)) throw new HttpException("Kode layanan tidak cocok dengan provider.", 400);
     const service_quantity = body.service_quantity ?? (body.category === "social" ? 1000 : 1);
     if (!["manual","vipayment"].includes(fulfillment_mode) || !/^[A-Za-z0-9._-]{1,120}$/.test(supplier_code) || !Number.isSafeInteger(service_quantity) || service_quantity < 1 || service_quantity > 10000000 || (["tasks", "apps"].includes(body.category) && (body.provider === "vipayment" || fulfillment_mode !== "manual"))) throw new HttpException("Pemetaan provider atau jumlah layanan tidak valid.",400);
     if (body.cost_price != null && (!Number.isSafeInteger(body.cost_price) || body.cost_price < 0 || body.cost_price > 100000000)) throw new HttpException("Harga modal harus bilangan rupiah antara 0 dan 100.000.000.", 400);
@@ -2730,7 +2754,7 @@ export class AdminController {
       (stored.supplier_code || stored.provider_code) === supplier_code &&
       (stored.fulfillment_mode || "vipayment") === fulfillment_mode &&
       (stored.service_quantity ?? (category === "social" ? 1000 : 1)) === service_quantity;
-    if (active && provider === "vipayment" && !sameService) {
+    if (active && connected && !sameService) {
       const source = (await this.catalogReader.list(category,true)).items.find(item=>item.code===supplier_code);
       if (source?.requiresManualReview && fulfillment_mode !== "manual") throw new HttpException("Layanan ini memerlukan pemrosesan manual oleh tim admin.",400);
       if (!source || (category === "social" && (service_quantity < source.minimum! || service_quantity > source.maximum!))) throw new HttpException("Layanan provider atau jumlah paket tidak tersedia.",400);

@@ -80,7 +80,7 @@ export function PremiumCheckout({code,amount,onCreated,checkoutContact}:{code:st
       <dl className="order-summary-details">
         <div><dt>Jenis akses</dt><dd>{rule.access_type}</dd></div>
         <div><dt>Durasi</dt><dd>{rule.duration_days} hari</dd></div>
-        <div><dt>Garansi</dt><dd>{rule.guarantee_days} hari</dd></div>
+        {rule.guarantee_days > 0 && <div><dt>Garansi</dt><dd>{rule.guarantee_days} hari</dd></div>}
       </dl>
       <p>{rule.guarantee_terms}</p>
     </> : !error && <p role="status">Memuat ketentuan paket...</p>}

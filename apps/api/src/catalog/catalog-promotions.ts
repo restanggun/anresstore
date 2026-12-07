@@ -2,7 +2,7 @@
 import { productPinRank } from "./catalog-pins";
 export type CatalogCampaign = { category: string; item_code: string; sale_price: number; starts_at: string; ends_at: string; active: boolean };
 export type ProductReviewSummary = { category: string; product_slug: string; review_count: number; average_rating: number };
-export function presentCatalog(data: { items: CatalogItem[]; updatedAt: string; source: "vipayment" }, now = Date.now(), campaigns: CatalogCampaign[] = [], reviews: ProductReviewSummary[] = []) {
+export function presentCatalog(data: { items: CatalogItem[]; updatedAt: string; source: "vipayment" | "pusatpanelsmm" }, now = Date.now(), campaigns: CatalogCampaign[] = [], reviews: ProductReviewSummary[] = []) {
   const items = data.items.map(item => {
     const campaign = item.category === "tasks" ? undefined : campaigns.find(promo => promo.active && promo.category === item.category && promo.item_code === item.code && Date.parse(promo.starts_at) <= now && now < Date.parse(promo.ends_at) && Number.isSafeInteger(promo.sale_price) && promo.sale_price > 0 && promo.sale_price < item.price);
     const price = campaign ? campaign.sale_price : item.price;

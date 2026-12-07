@@ -21,7 +21,7 @@ export function CatalogVariants({items,selected,onSelect,onSelected,state,onRetr
  const showRegions = regions.length > 1 && regions.some(value => value !== "Tidak disebutkan");
  const regionVariants = showRegions && region !== "Semua region" ? variants.filter(item => variantRegion(item) === region) : variants;
  const taskServices = items.some(item => item.taskPricing);
- const priority = ["Per menit","Diamond","UC","Crystal","Points","Top up","Membership","Bulanan","Tahunan","Harian & mingguan","Paket lainnya","Pilihan lainnya"];
+ const priority = ["Per menit","Diamond","UC","Crystal","Points","Top up","Membership","Bulanan","Tahunan","Harian & mingguan","Via Link Fullgar","Strong Empass Fullgar","Strong Legal Paid","Paket lainnya","Pilihan lainnya"];
  const sections = [...new Set(regionVariants.map(item=>item.section))].sort((a,b)=>{
   const ai=priority.indexOf(a),bi=priority.indexOf(b);
   return (ai<0 ? 100 : ai)-(bi<0 ? 100 : bi) || a.localeCompare(b,"id");

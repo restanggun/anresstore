@@ -43,6 +43,13 @@ test('does not mix login, gift, jockeying, unknown games or out-of-stock service
  assert.deepEqual(mapCatalog('game',[game({status:'empty'}),game({name:'Login account'}),null,42,[]]),[]);
 });
 
+test('maps Disney+ provider aliases to the existing app and slug', () => {
+ const groups = ['Disney+', 'Disney+ Premium', 'Disney Plus Premium', 'Disney Hotstar'];
+ const items = mapCatalog('game', groups.map((group, index) => game({code: `DISNEY${index}`, game: group})));
+ assert.deepEqual(items.map(({category, product, productSlug}) => [category, product, productSlug]),
+   groups.map(() => ['apps', 'Disney+', 'disney']));
+});
+
 test('includes available Roblox vouchers but excludes Roblox login and unrelated gifts', () => {
  const items=mapCatalog('game',[game({code:'ROB-V',game:'Voucher Roblox',name:'Roblox Gift Card IDR 100K'}),game({code:'ROB-L',game:'Roblox Via Login',name:'80 Robux'}),game({code:'ROB-E',game:'Voucher Roblox',status:'empty'}),game({code:'ML-G',game:'Mobile Legends Gift'})]);
  assert.equal(items.length,1); assert.equal(items[0].product,'Roblox'); assert.equal(items[0].section,'Voucher');
