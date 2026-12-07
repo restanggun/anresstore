@@ -5,8 +5,8 @@ const db = new PGlite();
 try {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; grant usage on schema public,auth to anon,authenticated,service_role;
-    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb default '{}',created_at timestamptz default now());
-    create table auth.identities(user_id uuid,provider text);
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb default '{}',raw_app_meta_data jsonb default '{}',created_at timestamptz default now());
+    create table auth.identities(user_id uuid,provider text,created_at timestamptz default now());
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant execute on function auth.uid() to public;`);
   const files=(await readdir('supabase/migrations')).filter(f=>f.endsWith('.sql')).sort();
@@ -37,6 +37,8 @@ try {
   console.log('Invoice support ownership, guest continuation, new tickets and existing premium chat passed');
   await db.exec(await readFile('supabase/tests/admin-transaction-reporting.sql','utf8'));
   console.log('Admin reporting counts pending, paid, failed and refunded transactions across checkout, premium and QRIS history');
+  await db.exec(await readFile('supabase/tests/admin-customer-analytics.sql','utf8'));
+  console.log('Customer analytics groups by Jakarta dates, deduplicates linked providers and protects account details');
   await db.exec(await readFile('supabase/tests/admin-work-notifications.sql','utf8'));
   console.log('Admin notifications count each order once, preserve work after reading, and enforce account and product scope');
   await db.exec(await readFile('supabase/tests/task-pricing.sql','utf8'));

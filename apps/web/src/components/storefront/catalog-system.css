@@ -68,9 +68,9 @@
 .shop-flow .shop-product-search input { flex:1;min-width:0;height:48px;padding:0;border:0;outline:0;background:transparent;box-shadow:none; }
 .shop-empty { padding:32px;border-radius:22px;background:var(--pink-soft);color:var(--pink-ink); }
 .shop-empty h3 { margin:12px 0 4px;font-size:18px; }.shop-empty .shop-text-button { margin:18px 0 0; }
-.order-layout { grid-template-columns:minmax(0,1fr) minmax(250px,300px); }
+.order-layout { grid-template-columns:minmax(0,1fr) minmax(250px,clamp(260px,30vw,340px)); }
 .order-main { min-width:0; }
-.order-sidebar { display:grid;gap:12px;min-width:0; }
+.order-sidebar { display:flex;flex-direction:column;align-self:start;gap:12px;min-inline-size:0; }
 .order-sidebar > .order-summary { position:static; }
 .order-progress { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:20px; }
 .order-progress span { display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px;line-height:1.4; }

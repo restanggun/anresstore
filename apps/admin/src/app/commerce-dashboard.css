@@ -178,6 +178,11 @@ button:disabled { cursor:default; }
 .order-toolbar { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:18px 23px; }
 .order-toolbar > .anres-search { max-width:420px; }
 .transaction-search-toolbar { justify-content:flex-start; }
+.operations > .panel:has(> .transaction-search-toolbar) { min-width:0; }
+.operations .transaction-search-toolbar { padding-inline:0; }
+@media (max-width:767px) {
+  .admin-shell .operations .transaction-search-toolbar { margin-inline:-6px; }
+}
 .mode-filter { display:flex; align-items:center; gap:8px; color:#8195a4; }
 .table-footer { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 23px; border-top:1px solid #edf1f5; font-size:10px; color:#94a0ab; }
 .table-footer>div { display:flex; align-items:center; gap:12px; white-space:nowrap; }

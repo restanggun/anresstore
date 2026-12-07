@@ -1,30 +1,156 @@
 "use client";
-import { SearchField } from "@anres/ui";
-import { AdminInput, AdminTextarea } from "./form-controls";
 
-import {useEffect,useRef,useState} from "react";
-import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {adminRequest,rupiah,stateLabel} from "./workspace-api";
-import "./support-create.css";
-import {SupportWorkspace} from "./support-workspace";
-type Row=Record<string,any>;
-export function ServiceWorkspace({kind}:{kind:"customers"|"fulfillment"|"conversations"}){
- return kind==="conversations"?<SupportWorkspace/>:<LegacyServiceWorkspace kind={kind}/>;
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, RefreshCw, UserRound, X } from "lucide-react";
+import { AdminDrawer } from "./admin-drawer";
+import { AdminSearchBar } from "./admin-search-bar";
+import { CustomerAnalytics } from "./customer-analytics";
+import { AdminInput } from "./form-controls";
+import { SupportWorkspace } from "./support-workspace";
+import { adminRequest } from "./workspace-api";
+
+type Customer = { id: string; full_name: string; created_at: string };
+type Detail = {
+  customer: {
+    id: string; full_name: string; email: string | null; email_confirmed_at: string | null;
+    registered_at: string; updated_at: string; registration_method: "email" | "google" | "other";
+  };
+  canEdit: boolean;
+};
+const formatter = new Intl.DateTimeFormat("id-ID", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta",
+});
+const dateLabel = (date: string) => formatter.format(new Date(date)) + " WIB";
+const methodLabels = { email: "Email", google: "Google", other: "Lainnya / belum tercatat" };
+
+export function ServiceWorkspace({ kind }: { kind: "customers" | "conversations" }) {
+  if (kind === "conversations") return <SupportWorkspace/>;
+  return <CustomerWorkspace/>;
 }
-function LegacyServiceWorkspace({kind}:{kind:"customers"|"fulfillment"|"conversations"}){
- const [page,setPage]=useState(0),[selected,setSelected]=useState<Row|null>(null),[search,setSearch]=useState(""),[draft,setDraft]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[historyPage,setHistoryPage]=useState(0);
- const [pendingMessage,setPendingMessage]=useState<{id:string;body:string}|null>(null);
- const [customerId,setCustomerId]=useState(""),[ticketSubject,setTicketSubject]=useState(""),[reason,setReason]=useState("");
- const createId=useRef<string|null>(null);
- const [createOpen,setCreateOpen]=useState(false);
- const createDialog=useRef<HTMLDialogElement>(null),roomDialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{if(createOpen)createDialog.current?.showModal();else createDialog.current?.close();},[createOpen]);
- useEffect(()=>{if(selected&&kind==="conversations")roomDialog.current?.showModal();else roomDialog.current?.close();},[selected?.id,kind]);
- const client=useQueryClient();
- const list=useQuery({queryKey:["workspace",kind,page],queryFn:()=>adminRequest(`records/${kind}?page=${page}`),refetchInterval:15000});
- const history=useQuery({queryKey:["conversation",selected?.id,historyPage],queryFn:()=>adminRequest(`conversations/${selected?.id}/messages?page=${historyPage}`),enabled:kind==="conversations"&&!!selected,refetchInterval:5000});
- async function act(path:string,method:string,body:unknown){setBusy(true);setMessage("");try{await adminRequest(path,method,body);await Promise.all([client.invalidateQueries({queryKey:["workspace"]}),client.invalidateQueries({queryKey:["conversation"]})]);setMessage("Perubahan disimpan.");return true;}catch(e){setMessage((e as Error).message);return false;}finally{setBusy(false);}}
- const rows:Row[]=list.data?.rows || [];
- return <div className="operations"><section className="panel"><div className="panel-heading"><div><h2>{kind==="customers"?"Akun pelanggan":kind==="fulfillment"?"Pesanan produksi":"Room chat dan tiket CS"}</h2><p>{kind==="conversations"?"Percakapan akun dari halaman Bantuan. Pesan diperbarui setiap 5 detik.":kind==="fulfillment"?"Status pembayaran dan pengiriman berasal dari transaksi web yang sama.":"Profil pelanggan yang digunakan website utama."}</p></div><button className="ops-button" onClick={()=>void list.refetch()}>Muat ulang</button></div><div className="ops-toolbar"><SearchField aria-label="Cari pada halaman ini" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari nama, nomor, atau produk"/></div>{kind==="conversations"&&<><button className="ops-button" onClick={()=>{setMessage("");setCreateOpen(true);}}>+ Tiket / Room chat</button><dialog ref={createDialog} className="support-admin-dialog" onCancel={e=>{e.preventDefault();if(!busy)setCreateOpen(false);}} aria-labelledby="create-ticket-title"><div className="panel-heading"><h3 id="create-ticket-title">Buat tiket pelanggan</h3><button className="ops-button" disabled={busy} onClick={()=>setCreateOpen(false)}>Tutup</button></div>{message&&<p role="status">{message}</p>}<form className="ops-detail" onSubmit={async e=>{e.preventDefault();const id=createId.current||crypto.randomUUID();createId.current=id;if(await act("conversations","POST",{id,user_id:customerId,subject:ticketSubject})){setCustomerId("");setTicketSubject("");createId.current=null;setCreateOpen(false);}}}><label>ID akun pelanggan<AdminInput required value={customerId} disabled={busy} onChange={e=>{setCustomerId(e.target.value);createId.current=null;}} placeholder="UUID pelanggan dari menu Pelanggan"/></label><label>Subjek<AdminInput required minLength={3} maxLength={160} value={ticketSubject} disabled={busy} onChange={e=>{setTicketSubject(e.target.value);createId.current=null;}}/></label><button className="ops-button" disabled={busy}>Buat tiket</button></form></dialog></>}{message&&<p className="ops-notice" role="status">{message}</p>}{list.isPending?<p role="status">Memuat...</p>:list.error?<p role="alert">{list.error.message}</p>:<><div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>{kind==="customers"?"Pelanggan":"Pesanan / tiket"}</th><th>Rincian</th><th>Aksi</th></tr></thead><tbody>{rows.filter(r=>JSON.stringify(r).toLowerCase().includes(search.toLowerCase())).map(row=><tr key={row.id}><td><strong>{row.full_name || row.subject || row.product_name || "Tanpa nama"}</strong><small>{kind === "fulfillment" ? row.invoice_number || "Nomor invoice belum tersedia" : row.id}</small><small>{new Date(row.created_at).toLocaleString("id-ID")}</small></td><td>{kind==="fulfillment"?<>{rupiah(row.amount)}<small>Pembayaran: {stateLabel(row.payment_status)}</small><small>Pengiriman: {stateLabel(row.fulfillment_status)}</small></>:kind==="conversations"?<>{stateLabel(row.status)}<small>Akun {row.user_id}</small></>:"Akun terdaftar"}</td><td><button className="ops-button" onClick={()=>{setSelected(row);setDraft(kind==="customers"?row.full_name:"");setHistoryPage(0);setPendingMessage(null);setMessage("");setReason("");}}>Buka</button></td></tr>)}</tbody></table></div>{!rows.length&&<p className="ops-empty">Belum ada data.</p>}<div className="ops-pagination"><button className="ops-button" disabled={!page||list.isFetching} onClick={()=>setPage(p=>p-1)}>Sebelumnya</button><span>Halaman {page+1}</span><button className="ops-button" disabled={!list.data?.hasMore||list.isFetching} onClick={()=>setPage(p=>p+1)}>Berikutnya</button></div></>}
- <dialog open={kind!=="conversations"&&!!selected} ref={roomDialog} className="support-admin-dialog" onCancel={()=>setSelected(null)} aria-label="Detail dan room chat CS">{kind==="conversations"&&message&&<p role="status">{message}</p>}{selected&&<section className="ops-detail"><div className="panel-heading"><h3>{selected.subject || selected.full_name || selected.product_name}</h3><button className="ops-button" onClick={()=>setSelected(null)}>Tutup</button></div>{kind==="customers"?<form onSubmit={e=>{e.preventDefault();void act(`customers/${selected.id}`,"PATCH",{full_name:draft});}}><label>Nama pelanggan<AdminInput required maxLength={100} value={draft} onChange={e=>setDraft(e.target.value)}/></label><button className="ops-button" disabled={busy}>Simpan nama</button></form>:kind==="fulfillment"?<><p>Invoice: {selected.invoice_number || "Nomor invoice belum tersedia"}</p><p>Tujuan: {selected.target} {selected.target_zone}</p><p>Referensi provider: {selected.provider_reference || "Belum tersedia"}</p><p>{selected.provider_note || "Belum ada keterangan provider."}</p><p>Pembayaran: {stateLabel(selected.payment_status)}. Pengiriman: {stateLabel(selected.fulfillment_status)}.</p><p>Jenis: Produksi. Pembayaran lunas tetap berasal dari verifikasi server.</p><button className="ops-button" disabled={busy||selected.payment_status!=="paid"} onClick={async()=>{if(await act(`fulfillment/${selected.id}/review`,"PATCH",{review:!selected.review_required})){setSelected({...selected,review_required:!selected.review_required});}}}>{selected.review_required?"Lepaskan dari tinjauan":"Tandai perlu tinjauan"}</button><p>Pesanan produksi hanya dikirim oleh worker. Status ambigu harus dicocokkan dengan provider sebelum tindakan lanjutan.</p></>:<>{history.error?<p role="alert">{history.error.message}</p>:history.isPending?<p>Memuat percakapan...</p>:<><p>Status: {stateLabel(history.data?.room.status || "new")}</p>{history.data?.room.rejection_reason&&<p>Alasan penolakan: {history.data.room.rejection_reason}</p>}<div className="ops-toolbar"><button className="ops-button" disabled={busy||history.data?.room.status==="in_progress"} onClick={()=>void act(`conversations/${selected.id}`,"PATCH",{status:"in_progress"})}>Terima / Hubungkan CS</button><button className="ops-button" disabled={busy||history.data?.room.status!=="in_progress"} onClick={()=>void act(`conversations/${selected.id}`,"PATCH",{status:"closed"})}>Selesaikan tiket</button></div><label>Alasan penolakan<AdminInput maxLength={500} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label><button className="ops-button" disabled={busy||!reason.trim()||history.data?.room.status==="rejected"} onClick={async()=>{if(await act(`conversations/${selected.id}`,"PATCH",{status:"rejected",reason}))setReason("");}}>Tolak tiket</button><div className="cs-messages" role="log" aria-label="Pesan percakapan">{history.data?.rows.map((m:Row)=><article className={`cs-message ${m.author_role}`} key={m.id}><strong>{m.author_role==="staff"?"Tim CS":m.author_role==="ai"?"Anres AI":"Pelanggan"}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString("id-ID")}</small></article>)}</div><div className="ops-pagination"><button className="ops-button" disabled={!history.data?.hasMore} onClick={()=>setHistoryPage(p=>p+1)}>Pesan lebih lama</button><button className="ops-button" disabled={!historyPage} onClick={()=>setHistoryPage(p=>p-1)}>Pesan lebih baru</button></div><form onSubmit={async e=>{e.preventDefault();const payload=pendingMessage?.body===draft?pendingMessage:{id:crypto.randomUUID(),body:draft};setPendingMessage(payload);if(await act(`conversations/${selected.id}/messages`,"POST",payload)){setDraft("");setPendingMessage(null);setHistoryPage(0);}}}><label>Balasan CS<AdminTextarea required maxLength={3000} value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy}/></label><button className="ops-button" disabled={busy||history.data?.room.status!=="in_progress"}>{busy?"Mengirim...":"Kirim balasan"}</button></form></>}</>}</section>}</dialog></section></div>;
+
+function CustomerWorkspace() {
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selected, setSelected] = useState<Customer | null>(null);
+  const [draft, setDraft] = useState("");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const client = useQueryClient();
+
+  const list = useQuery<{ rows: Customer[]; hasMore: boolean }>({
+    queryKey: ["workspace", "customers", page],
+    queryFn: ({ signal }) => adminRequest(`records/customers?page=${page}`, "GET", undefined, signal),
+    refetchInterval: 15_000,
+  });
+  const detail = useQuery<Detail>({
+    queryKey: ["customer-details", selected?.id],
+    queryFn: ({ signal }) => adminRequest(`customers/${selected!.id}`, "GET", undefined, signal),
+    enabled: !!selected,
+  });
+  const save = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => adminRequest(`customers/${id}`, "PATCH", { full_name: name }),
+    onSuccess: (_, { id }) => Promise.all([
+      client.invalidateQueries({ queryKey: ["workspace", "customers"] }),
+      client.invalidateQueries({ queryKey: ["customer-details", id] }),
+    ]),
+  });
+
+  useEffect(() => {
+    const dialog = drawer.current;
+    if (selected && dialog && !dialog.open) dialog.showModal();
+  }, [selected]);
+
+  const customer = detail.data?.customer;
+  const keyword = searchTerm.toLowerCase();
+  const rows = (list.data?.rows ?? []).filter(row =>
+    row.full_name.toLowerCase().includes(keyword) || row.id.toLowerCase().includes(keyword));
+
+  function open(customer: Customer) {
+    save.reset();
+    setDraft(customer.full_name);
+    setSelected(customer);
+  }
+
+  return <div className="order-workspace">
+    <CustomerAnalytics/>
+    <section className="commerce-panel orders-panel">
+      <div className="panel-title">
+        <div><h2>Akun pelanggan</h2><p>Buka profil pelanggan untuk melihat detail akun.</p></div>
+        <button type="button" className="outline-button" disabled={list.isFetching} onClick={() => void list.refetch()}>
+          <RefreshCw size={15}/>Perbarui
+        </button>
+      </div>
+      <AdminSearchBar label="Cari pelanggan pada halaman ini" placeholder="Cari nama atau ID pelanggan"
+        value={search} appliedValue={searchTerm} onChange={setSearch} onSearch={setSearchTerm}/>
+      {list.error ? <div className="workspace-error" role="alert">{list.error.message}
+        <button type="button" onClick={() => void list.refetch()}>Coba lagi</button>
+      </div> : list.isPending ? <p className="table-loading" role="status">Memuat pelanggan…</p> : rows.length ? (
+        <div className="commerce-table-wrap">
+          <table className="commerce-table order-table">
+            <thead><tr><th scope="col">Pelanggan</th><th scope="col">Terdaftar</th>
+              <th scope="col"><span className="sr-only">Detail</span></th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.id}>
+              <td><button type="button" className="invoice-link" onClick={() => open(row)}>
+                {row.full_name || "Tanpa nama"}
+              </button><small>{row.id}</small></td>
+              <td>{dateLabel(row.created_at)}</td>
+              <td><button type="button" className="square-button" aria-label={`Buka akun ${row.full_name || row.id}`}
+                onClick={() => open(row)}><ArrowRight size={16}/></button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      ) : <div className="workspace-empty">
+        <UserRound size={27} aria-hidden="true"/><h3>{searchTerm ? "Tidak ada pelanggan yang cocok pada halaman ini" : "Belum ada pelanggan"}</h3>
+      </div>}
+      <div className="table-footer"><span>{rows.length} akun pada halaman ini</span><div>
+        <button type="button" className="outline-button" disabled={!page || list.isFetching} onClick={() => setPage(page - 1)}>Sebelumnya</button>
+        <span>Halaman {page + 1}</span>
+        <button type="button" className="outline-button" disabled={!list.data?.hasMore || list.isFetching} onClick={() => setPage(page + 1)}>Berikutnya</button>
+      </div></div>
+    </section>
+    <AdminDrawer ref={drawer} className="order-dialog" aria-labelledby="customer-detail-title" onClose={() => setSelected(null)}>
+      {selected && <>
+        <header className="drawer-header">
+          <div><span>Detail akun pelanggan</span><h2 id="customer-detail-title">{customer?.full_name || selected.full_name || "Tanpa nama"}</h2></div>
+          <button type="button" className="square-button" aria-label="Tutup detail pelanggan" onClick={() => drawer.current?.close()}><X size={20}/></button>
+        </header>
+        <div className="drawer-content">
+          <div className="detail-product">
+            <span className="detail-product-icon"><UserRound size={25} aria-hidden="true"/></span>
+            <div><h3>Akun terdaftar</h3><p>{customer ? methodLabels[customer.registration_method] : "Pelanggan Anres Store"}</p></div>
+          </div>
+          <section className="detail-section">
+            <h3>Informasi akun</h3>
+            <dl>
+              <div><dt>ID pelanggan</dt><dd>{selected.id}</dd></div>
+              <div><dt>Email</dt><dd>{customer ? customer.email || "Belum tercatat" : "—"}</dd></div>
+              <div><dt>Verifikasi email</dt><dd>{customer ? customer.email_confirmed_at ? "Terverifikasi" : "Belum terverifikasi" : "—"}</dd></div>
+              <div><dt>Terdaftar</dt><dd>{dateLabel(customer?.registered_at ?? selected.created_at)}</dd></div>
+              <div><dt>Profil diperbarui</dt><dd>{customer ? dateLabel(customer.updated_at) : "—"}</dd></div>
+            </dl>
+          </section>
+          {detail.isPending && <p role="status" className="table-loading">Memuat detail akun…</p>}
+          {detail.error && <div className="workspace-error" role="alert">{detail.error.message}
+            <button type="button" onClick={() => void detail.refetch()}>Coba lagi</button>
+          </div>}
+          {detail.data?.canEdit && <section className="detail-section">
+            <h3>Ubah nama pelanggan</h3>
+            <form className="variant-form" onSubmit={event => {
+              event.preventDefault();
+              save.mutate({ id: selected.id, name: draft.trim() });
+            }}>
+              <fieldset>
+                <label>Nama pelanggan<AdminInput name="name" required maxLength={100} value={draft}
+                  disabled={save.isPending} onChange={event => setDraft(event.target.value)}/></label>
+                <button type="submit" className="primary-button" disabled={save.isPending || !draft.trim() || draft.trim() === customer?.full_name}>Simpan nama</button>
+              </fieldset>
+            </form>
+            {save.isSuccess && <p className="workspace-feedback" role="status">Nama pelanggan disimpan.</p>}
+            {save.error && <p className="workspace-error" role="alert">{save.error.message}</p>}
+          </section>}
+        </div>
+      </>}
+    </AdminDrawer>
+  </div>;
 }

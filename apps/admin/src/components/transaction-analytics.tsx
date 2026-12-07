@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid, Legend } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { ArrowUpRight, ShoppingBag, Wallet, PackageCheck, CircleAlert, RefreshCw, ArrowRight } from "lucide-react";
 import { CustomSelect } from "./custom-select";
 import { adminRequest, rupiah, stateLabel } from "./workspace-api";
 import { OrderWorkspace } from "./order-workspace";
+import { chartTooltip, ReportDistributionChart, ReportTrendChart } from "./report-charts";
 
 const number = new Intl.NumberFormat("id-ID");
 const compact = new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 });
@@ -28,7 +29,6 @@ const fulfillmentColors: Record<string, string> = {
   revision_working: "var(--chart-blue-muted)",
   manual_review: "var(--chart-lavender)", not_ready: "var(--chart-slate)", unknown: "var(--chart-slate)",
 };
-const chartTooltip = { borderRadius: 8, borderColor: "var(--border)", backgroundColor: "var(--surface)" };
 const trendMetrics = {
   paidCount: { label: "Total penjualan", total: "paidCount", format: number.format },
   paid: { label: "Omzet", total: "paidAmount", format: rupiah },
@@ -93,8 +93,6 @@ export function TransactionAnalytics({ overview = false, onNavigate, unreadOrder
   const distributionRows = !summary ? [] : distribution === "payment"
     ? paymentGroups.map(({ key, label, color }) => ({ name: label, value: summary[key], color }))
     : data.statuses.map(({ name, value }) => ({ name: stateLabel(name), value, color: fulfillmentColors[name] ?? "var(--chart-slate)" }));
-  const pieRows = distributionRows.filter(row => row.value > 0);
-  const activityCount = distributionRows.reduce((total, row) => total + row.value, 0);
   const bestProductCount = data?.products[0]?.value ?? 1;
 
   function refresh() {
@@ -156,15 +154,9 @@ export function TransactionAnalytics({ overview = false, onNavigate, unreadOrder
           </div>
           <div className="chart-total"><strong>{summary ? trend.format(summary[trend.total]) : "—"}</strong><span>{days} hari terakhir</span></div>
           <div className="commerce-chart">
-            {hasSales && data ? <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data.daily} margin={{ top: 14, right: 16, bottom: 0, left: 0 }} aria-label={"Grafik garis " + trend.label} aria-describedby="report-daily-heading">
-                <CartesianGrid vertical={false} stroke="#e9eef2" strokeDasharray="3 4" />
-                <XAxis dataKey="date" tickFormatter={dayLabel} axisLine={false} tickLine={false} minTickGap={35} tick={{ fill: "var(--muted)", fontSize: 12 }} dy={8} />
-                <YAxis width={52} tickFormatter={compact.format} allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "var(--muted)", fontSize: 12 }} domain={metric === "profit" ? ["auto", "auto"] : [0, (max: number) => Math.max(max, 1)]} />
-                <Tooltip contentStyle={chartTooltip} labelFormatter={value => dayLabel(String(value))} formatter={value => [trend.format(Number(value)), trend.label]} />
-                <Line type="monotoneX" dataKey={metric} stroke="var(--chart-blue)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" dot={days === 7 ? { r: 3, fill: "var(--surface)", strokeWidth: 2 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
-              </LineChart>
-            </ResponsiveContainer> : <div className="chart-placeholder">{data ? "Belum ada penjualan lunas pada periode ini." : emptyMessage}</div>}
+            {hasSales && data ? <ReportTrendChart rows={data.daily} metric={metric} label={trend.label}
+              formatDate={dayLabel} formatValue={trend.format} showDots={days === 7}
+              allowNegative={metric === "profit"} describedBy="report-daily-heading"/> : <div className="chart-placeholder">{data ? "Belum ada penjualan lunas pada periode ini." : emptyMessage}</div>}
           </div>
         </section>
 
@@ -175,22 +167,7 @@ export function TransactionAnalytics({ overview = false, onNavigate, unreadOrder
               <option value="payment">Pembayaran</option><option value="fulfillment">Pemrosesan</option>
             </CustomSelect>
           </div>
-          {pieRows.length ? <>
-            <div className="donut-wrap" aria-hidden="true">
-              <ResponsiveContainer width="100%" height={204}>
-                <PieChart accessibilityLayer={false}>
-                  <Pie data={pieRows} dataKey="value" nameKey="name" innerRadius={65} outerRadius={87} paddingAngle={4} cornerRadius={2} stroke="none" isAnimationActive={false}>
-                    {pieRows.map(row => <Cell key={row.name} fill={row.color} />)}
-                  </Pie>
-                  <Tooltip contentStyle={chartTooltip} formatter={value => number.format(Number(value))} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="donut-center"><strong>{number.format(activityCount)}</strong><span>aktivitas</span></div>
-            </div>
-            <div className="chart-legend">
-              {distributionRows.map(row => <div key={row.name}><span><i aria-hidden="true" style={{ background: row.color }} />{row.name}</span><strong>{number.format(row.value)}</strong></div>)}
-            </div>
-          </> : <div className="distribution-empty">{emptyMessage}</div>}
+          <ReportDistributionChart rows={distributionRows} unit="aktivitas" emptyMessage={emptyMessage}/>
         </section>
       </div>
 

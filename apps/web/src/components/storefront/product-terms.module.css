@@ -1,46 +1,79 @@
 .cards {
-  display: grid;
-  gap: .75rem;
-  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
 }
 
 .card {
-  min-width: 0;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 1rem;
+  min-inline-size: 0;
+  border-radius: 24px;
   background: var(--primary-soft);
   color: var(--foreground);
 }
 
-.card h3,
-.card summary {
+.card[data-kind="warranty"] { background: var(--pink-soft); }
+
+.header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-block-size: 60px;
   margin: 0;
-  font-size: .95rem;
+  padding: 12px 16px;
+  font-size: 15px;
   font-weight: 750;
   line-height: 1.4;
 }
 
-.card summary {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  min-block-size: 44px;
-  margin: -.6rem 0;
+.icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--focus);
+}
+
+.card[data-kind="warranty"] .icon {
+  color: var(--pink-ink);
+}
+
+summary.header {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  border-radius: inherit;
   cursor: pointer;
   list-style: none;
 }
 
-.card summary::-webkit-details-marker { display: none; }
-.card summary svg { flex: none; rotate: -90deg; }
-.card[open] summary svg { rotate: 0deg; }
-.card summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+summary.header::-webkit-details-marker { display: none; }
+summary.header:hover { color: var(--focus); }
+.card[data-kind="warranty"] summary.header:hover { color: var(--pink-ink); }
+summary.header:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chevron { color: var(--muted); transition: transform 160ms ease-out; }
+.card[open] .chevron { transform: rotate(180deg); }
 
-.card p {
-  margin: .65rem 0 0;
+.copy {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.copy p {
+  margin: 0;
   color: var(--muted);
-  font-size: .875rem;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .copy p { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron { transition: none; }
 }

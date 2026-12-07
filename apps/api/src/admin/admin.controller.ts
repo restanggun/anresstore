@@ -1953,6 +1953,29 @@ export class AdminController {
     if(!row) throw new HttpException("Percakapan tidak ditemukan.",404); return row;
   }
 
+  @Get("customer-analytics")
+  async customerAnalytics(@Query("period") period: string | undefined, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res);
+    this.permit(access, "customers.read");
+    this.allServices(access);
+    const bucket = period ?? "day";
+    if (bucket !== "day" && bucket !== "month") throw new HttpException("Periode pelanggan tidak valid.", 400);
+    const [analytics] = await adminDb("rpc/admin_customer_analytics", "", "POST", { p_period: bucket });
+    if (!analytics) throw new HttpException("Statistik pelanggan belum tersedia.", 503);
+    return analytics;
+  }
+
+  @Get("customers/:id")
+  async customerDetails(@Param("id") id: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res);
+    this.permit(access, "customers.read");
+    this.allServices(access);
+    if (!uuid(id)) throw new HttpException("Pelanggan tidak ditemukan.", 404);
+    const [customer] = await adminDb("rpc/admin_customer_details", "", "POST", { p_id: id });
+    if (!customer) throw new HttpException("Pelanggan tidak ditemukan.", 404);
+    return { customer, canEdit: access.permissions.includes("*") || access.permissions.includes("customers.write") };
+  }
+
   @Patch("customers/:id")
   async customerName(@Param("id") id:string,@Body() input:{full_name?:unknown},@Req() req:Request,@Res({passthrough:true}) res:Response) {
     const access=await this.authorize(req,res,true); this.permit(access,"customers.write"); this.allServices(access);

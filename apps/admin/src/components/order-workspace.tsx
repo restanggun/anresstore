@@ -1,6 +1,6 @@
 "use client";
 import { AdminDrawer } from "./admin-drawer";
-import { SearchField, SearchSubmit } from "@anres/ui";
+import { AdminSearchBar } from "./admin-search-bar";
 import { AdminTextarea } from "./form-controls";
 import { CreateInvoiceDialog, InvoiceActions } from "./invoice-actions";
 
@@ -84,10 +84,9 @@ export function OrderWorkspace({compact=false,view="orders",initialStatus,onView
    <div className="order-tabs" role="group" aria-label="Filter status transaksi">
     {tabs.map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setPage(0);setSelected(null);}}>{label}</button>)}
    </div>
-   <form className="order-toolbar transaction-search-toolbar" role="search" onSubmit={e=>{e.preventDefault();setSearchTerm(search.trim());setPage(0);setSelected(null);}}>
-    <SearchField aria-label="Cari transaksi" placeholder="Cari invoice, produk, atau tujuan" maxLength={200} value={search} onChange={e=>setSearch(e.target.value)}><SearchSubmit label="Cari transaksi"/></SearchField>
-    {searchTerm&&<button type="button" className="outline-button" onClick={()=>{setSearch("");setSearchTerm("");setPage(0);setSelected(null);}}>Hapus pencarian</button>}
-   </form>
+   <AdminSearchBar label="Cari transaksi" placeholder="Cari invoice, produk, atau tujuan"
+     value={search} appliedValue={searchTerm} onChange={setSearch}
+     onSearch={value=>{setSearchTerm(value);setPage(0);setSelected(null);}}/>
   </>}
 
   {query.error?<div className="workspace-error" role="alert">{query.error.message}<button onClick={()=>void query.refetch()}>Coba lagi</button></div>:query.isPending?<div className="table-loading" role="status">Memuat pesanan…</div>:<>{visible.length>0&&<div className="commerce-table-wrap"><table className="commerce-table order-table"><thead><tr><th scope="col">Invoice / produk</th>{!compact&&<th scope="col">{view==="payments"?"Referensi pembayaran":"Tujuan"}</th>}<th scope="col" className="numeric">Nominal</th><th scope="col">Pembayaran</th><th scope="col">Pemrosesan</th><th scope="col"><span className="sr-only">Detail</span></th></tr></thead><tbody>{visible.map(r=><tr key={r.source + ":" + r.id} className={unreadIds?.has(r.id)?"is-unread":undefined}><td><button className="invoice-link" onClick={()=>openOrder(r)}>{r.invoice_number ?? "Penjualan historis"}</button><strong className="order-product">{r.product_name}</strong>{view === "orders" && (r.customer_name || r.customer_email) && <small>{r.customer_name || r.customer_email}</small>}{unreadIds?.has(r.id)&&<span className="sr-only">Pesanan belum dibaca.</span>}<small>{date(r.created_at)} <span className={`mode-tag ${r.payment_mode}`}>{r.source==="historical"?"Riwayat QRIS":"Produksi"}</span></small></td>{!compact&&<td><span className="order-target">{view==="payments"?(r.payment_reference || "Belum diterima"):r.target}</span>{view==="payments"?<small>{r.payment_method==="MANUAL_QRIS"?"QRIS manual":r.payment_method || "?"}</small>:r.target_zone&&<small>Server {r.target_zone}</small>}</td>}<td className="numeric"><strong>{rupiah(Number(r.amount))}</strong>{view==="payments"&&<small>{r.payment_method==="MANUAL_QRIS"?"QRIS manual":r.payment_method || "—"}</small>}</td><td><StatusBadge value={r.payment_status}/></td><td><StatusBadge value={r.fulfillment_status} manual={r.fulfillment_mode==="manual"}/>{r.review_required&&<small className="review-label">Ditandai untuk tinjauan</small>}</td><td><button className="square-button" aria-label={`Detail transaksi ${r.invoice_number ?? r.product_name}`} onClick={()=>openOrder(r)}><ArrowRight size={16}/></button></td></tr>)}</tbody></table></div>}{!visible.length&&<div className="workspace-empty"><ShoppingBag size={29}/><h3>{tab!=="all"||searchTerm?"Tidak ada transaksi yang cocok":"Belum ada transaksi"}</h3><p>{tab!=="all"||searchTerm?"Coba kata kunci atau status lain.":"Transaksi yang tercatat akan muncul di sini."}</p>{(tab!=="all"||searchTerm)&&<button className="outline-button" onClick={()=>{setSearch("");setSearchTerm("");setTab("all");setPage(0);}}>Reset filter</button>}</div>}</>}

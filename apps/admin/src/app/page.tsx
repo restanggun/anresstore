@@ -140,7 +140,8 @@ function AdminDashboard(){
  {active === "landing" && <LandingWorkspace/>}
  {active === "campaign" && <CampaignWorkspace/>}
  {active === "reseller" && <ResellerWorkspace/>}
- {["customers","conversations","support"].includes(active) && <><div className="workspace-heading"><div><h1>{current.label}</h1><p>{current.description}</p></div></div><ServiceWorkspace kind={active==="support"?"conversations":active as "customers"|"conversations"}/></>}
+ {active === "customers" && <ServiceWorkspace kind="customers"/>}
+ {["conversations","support"].includes(active) && <><div className="workspace-heading"><div><h1>{current.label}</h1><p>{current.description}</p></div></div><ServiceWorkspace kind="conversations"/></>}
  {["access"].includes(active) && <><div className="workspace-heading"><div><h1>{current.label}</h1><p>{current.description}</p></div></div><Operations section={active}/></>}
  {active === "system" && <SystemMonitor samples={samples} refresh={refresh} fetching={fetching}/>}
  </motion.main></div></div>;

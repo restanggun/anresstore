@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, FileText, ShieldCheck } from "lucide-react";
 import type { PremiumRuleState } from "./use-premium-product-rule";
 import styles from "./product-terms.module.css";
 
@@ -10,14 +10,24 @@ const categoryTerms: Readonly<Record<string, string>> = {
   tasks: "Periksa detail pengerjaan, jumlah, tenggat, dan revisi sebelum mengirim pesanan.",
 };
 
-function InformationCard({ title, paragraphs }: { title: string; paragraphs: string[] }) {
+function InformationCard({ title, paragraphs, kind }: { title: string; paragraphs: string[]; kind: "description" | "warranty" }) {
   const length = paragraphs.reduce((total, text) => total + text.length, 0);
   const lines = paragraphs.reduce((total, text) => total + text.split(/\r?\n/).length, 0);
-  const content = paragraphs.map((text, index) => <p key={index}>{text}</p>);
+  const Icon = kind === "warranty" ? ShieldCheck : FileText;
+  const header = <>
+    <span className={styles.icon}><Icon size={18} aria-hidden="true"/></span>
+    <span>{title}</span>
+  </>;
+  const content = <div className={styles.copy}>
+    {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+  </div>;
 
-  if (length <= 175 && lines <= 3) return <section className={styles.card}><h3>{title}</h3>{content}</section>;
-  return <details className={styles.card}>
-    <summary><ChevronDown size={17} aria-hidden="true"/>{title}</summary>
+  if (length <= 175 && lines <= 3) return <section className={styles.card} data-kind={kind}>
+    <h3 className={styles.header}>{header}</h3>
+    {content}
+  </section>;
+  return <details className={styles.card} data-kind={kind}>
+    <summary className={styles.header}>{header}<ChevronDown className={styles.chevron} size={17} aria-hidden="true"/></summary>
     {content}
   </details>;
 }
@@ -41,7 +51,7 @@ export function ProductTerms({ category, terms, description, variant, premium }:
   }
 
   return <section className={styles.cards} aria-label="Informasi produk">
-    <InformationCard title="Deskripsi produk" paragraphs={descriptions}/>
-    <InformationCard title="Syarat & ketentuan garansi" paragraphs={conditions}/>
+    <InformationCard title="Deskripsi produk" paragraphs={descriptions} kind="description"/>
+    <InformationCard title="Syarat & ketentuan garansi" paragraphs={conditions} kind="warranty"/>
   </section>;
 }

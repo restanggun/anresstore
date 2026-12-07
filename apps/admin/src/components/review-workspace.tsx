@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { RatingInput } from "@anres/ui";
+import { AdminSearchBar } from "./admin-search-bar";
 import { adminRequest } from "./workspace-api";
 import styles from "./review-workspace.module.css";
 
@@ -55,12 +56,17 @@ export function ReviewWorkspace() {
   const [page,setPage]=useState(0);
   const [status,setStatus]=useState("pending");
   const [category,setCategory]=useState("");
+  const [search,setSearch]=useState("");
+  const [searchTerm,setSearchTerm]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const list=useQuery({queryKey:["product-reviews",page,status,category],
     queryFn:()=>adminRequest(`reviews?page=${page}&status=${status}${category?`&category=${category}`:""}`) as Promise<{rows:Review[];hasMore:boolean}>,
     refetchInterval:15000});
+  const keyword=searchTerm.toLowerCase();
+  const rows=(list.data?.rows ?? []).filter(row =>
+    [row.product_slug, row.reviewer_email, row.comment].some(value => value.toLowerCase().includes(keyword)));
 
   async function refresh(message: string) {
     await client.invalidateQueries({queryKey:["product-reviews"]});
@@ -95,11 +101,13 @@ export function ReviewWorkspace() {
           <option value="">Semua kategori</option>{categories.map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
       </div>
+      <AdminSearchBar label="Cari ulasan pada halaman ini" placeholder="Cari produk, email, atau komentar"
+        value={search} appliedValue={searchTerm} onChange={setSearch} onSearch={setSearchTerm}/>
       {list.isPending&&<p className={styles.empty} role="status">Memuat ulasan…</p>}
       {list.error&&<p className="workspace-error" role="alert">{list.error.message}</p>}
       {list.data&&<>
-        {!list.data.rows.length?<p className={styles.empty}>Belum ada ulasan pada filter ini.</p>:
-          <div className={styles.cards}>{list.data.rows.map(row=><ReviewCard key={row.id} row={row} busy={busy} save={save} remove={remove}/>)}</div>}
+        {!rows.length?<p className={styles.empty}>{searchTerm?"Tidak ada ulasan yang cocok pada halaman ini.":"Belum ada ulasan pada filter ini."}</p>:
+          <div className={styles.cards}>{rows.map(row=><ReviewCard key={row.id} row={row} busy={busy} save={save} remove={remove}/>)}</div>}
         {(page>0||list.data.hasMore)&&<div className="table-footer"><span>Halaman {page+1}</span><div>
           <button type="button" className="outline-button" disabled={!page||busy} onClick={()=>setPage(page-1)}>Sebelumnya</button>
           <button type="button" className="outline-button" disabled={!list.data?.hasMore||busy} onClick={()=>setPage(page+1)}>Berikutnya</button>
