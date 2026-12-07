@@ -70,6 +70,8 @@
 .shop-empty h3 { margin:12px 0 4px;font-size:18px; }.shop-empty .shop-text-button { margin:18px 0 0; }
 .order-layout { grid-template-columns:minmax(0,1fr) minmax(250px,300px); }
 .order-main { min-width:0; }
+.order-sidebar { display:grid;gap:12px;min-width:0; }
+.order-sidebar > .order-summary { position:static; }
 .order-progress { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:20px; }
 .order-progress span { display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px;line-height:1.4; }
 .order-progress b { flex:0 0 30px;width:30px;height:30px;border-radius:10px;background:#eef3f6;color:var(--muted); }
@@ -147,7 +149,7 @@
 .order-summary-details dt{font-size:11px;color:var(--muted)}
 .order-summary-details dd{margin:0;font-size:13px;line-height:1.7;font-weight:650;overflow-wrap:anywhere}
 .order-summary h3{overflow-wrap:anywhere}
-@media(max-width:800px){.order-layout-checkout>.order-summary{grid-row:1;position:static}.order-layout-checkout>.order-main{grid-row:2}.order-summary .order-summary-details{gap:12px}.order-summary .order-summary-details>div{flex-direction:row;justify-content:space-between;gap:16px}.order-summary-details dd{text-align:right;min-width:0;max-width:70%}}
+@media(max-width:800px){.order-layout-checkout>.order-sidebar{grid-row:1}.order-layout-checkout>.order-main{grid-row:2}.order-summary .order-summary-details{gap:12px}.order-summary .order-summary-details>div{flex-direction:row;justify-content:space-between;gap:16px}.order-summary-details dd{text-align:right;min-width:0;max-width:70%}}
 
 .social-order-fields { min-width:0; }
 .social-order-fields p { margin:8px 0 0; }

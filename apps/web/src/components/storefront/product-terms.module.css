@@ -1,0 +1,46 @@
+.cards {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--primary-soft);
+  color: var(--foreground);
+}
+
+.card h3,
+.card summary {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.card summary {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-block-size: 44px;
+  margin: -.6rem 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.card summary::-webkit-details-marker { display: none; }
+.card summary svg { flex: none; rotate: -90deg; }
+.card[open] summary svg { rotate: 0deg; }
+.card summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+.card p {
+  margin: .65rem 0 0;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -130,11 +130,21 @@ export class CatalogController {
         }];
       });
     }
-    const [campaigns, reviews] = await Promise.all([
+    const [campaigns, reviews, terms] = await Promise.all([
       process.env.ADMIN_CATALOG_ENABLED === "true" ? adminDb<CatalogCampaign>("catalog_promotions", `?category=eq.${category}&active=eq.true&select=*`) : Promise.resolve([]),
       adminDb<ProductReviewSummary>("product_review_summaries", `?category=eq.${category}&select=category,product_slug,review_count,average_rating&limit=1000`).catch(() => []),
+      items.length ? this.loadProductTerms(category).catch(() => undefined) : undefined,
     ]);
-    return { ...presentCatalog({ ...value, items }, Date.now(), campaigns, reviews), catalogRevision: version ? String(version.version) : null };
+    return { ...presentCatalog({ ...value, items }, Date.now(), campaigns, reviews, terms), catalogRevision: version ? String(version.version) : null };
+  }
+
+  private async loadProductTerms(category: string) {
+    const terms = new Map<string, string>();
+    for (let offset = 0; ; offset += 500) {
+      const rows = await adminDb<{product_slug:string;terms:string}>("catalog_product_terms", `?category=eq.${category}&terms=neq.&select=product_slug,terms&order=product_slug.asc&limit=500&offset=${offset}`);
+      for (const row of rows) terms.set(row.product_slug, row.terms);
+      if (rows.length < 500) return terms;
+    }
   }
 
   private meloItems() {

@@ -158,6 +158,41 @@ test('scoped roles cannot read other services, manage access, or modify a produc
  await assert.rejects(c.accessList(scoped,res),e=>e.getStatus()===403);
  await assert.rejects(c.saveProduct({...product,product_slug:'other-game'},scoped,res),e=>e.getStatus()===403);
  await assert.rejects(c.saveProduct(product,scoped,res),e=>e.getStatus()===403);
+ await assert.rejects(c.productTerms('game','other-game',scoped,res),e=>e.getStatus()===403);
+ await assert.rejects(c.saveProductTerms('apps','test-game',{terms:'Test'},scoped,res),e=>e.getStatus()===403);
+ assert.equal((await c.productManagement('game',scoped,res)).addProviders.some(option=>option.provider==='pusatpanelsmm'),false);
+}));
+
+test('product terms are shared by all variants in a category and can be reset',()=>isolated(async()=>{
+ process.env.ADMIN_CATALOG_ENABLED='true';
+ const controller=new AdminController();
+ const catalog=new CatalogController();
+ const entries=[{...product,id:'first',category:'apps'},{...product,id:'second',category:'apps'}];
+ const saved=new Map();
+ global.fetch=async(url,options={})=>{
+  const request=new URL(String(url));
+  if(request.pathname.endsWith('/user'))return Response.json({id:admin});
+  if(request.pathname.endsWith('/catalog_versions'))return Response.json([{version:1}]);
+  if(request.pathname.endsWith('/managed_products'))return Response.json(entries);
+  if(request.pathname.endsWith('/catalog_product_terms')){
+   if(options.method==='POST'){
+    const row=JSON.parse(options.body);saved.set(`${row.category}/${row.product_slug}`,row);return Response.json([row]);
+   }
+   const category=request.searchParams.get('category').slice(3);
+   const slug=request.searchParams.get('product_slug')?.slice(3);
+   return Response.json([...saved.values()].filter(row=>row.category===category&&(!slug||row.product_slug===slug)));
+  }
+  return Response.json([]);
+ };
+ assert.deepEqual(await controller.productTerms('apps','test-game',req,res),{terms:''});
+ await assert.rejects(controller.saveProductTerms('apps','test-game',{terms:'a'.repeat(3001)},req,res),{status:400});
+ await controller.saveProductTerms('game','test-game',{terms:'Ketentuan kategori game.'},req,res);
+ await controller.saveProductTerms('apps','test-game',{terms:'  Akses privat.\nGunakan email aktif.  '},req,res);
+ const feed=await catalog.list('apps');
+ assert.equal(feed.items.length,2);
+ assert.equal(feed.products[0].terms,'Akses privat.\nGunakan email aktif.');
+ await controller.saveProductTerms('apps','test-game',{terms:''},req,res);
+ assert.deepEqual(await controller.productTerms('apps','test-game',req,res),{terms:''});
 }));
 
 test('MFA enrollment is allowlisted and returns a browser-ready QR without exposing it in status',()=>isolated(async()=>{
@@ -185,11 +220,13 @@ test('MFA enrollment is allowlisted and returns a browser-ready QR without expos
 }));
 
 test('management includes hidden variants across pages and preserves access scope',()=>isolated(async()=>{
+ Object.assign(process.env,{PUSAT_PANEL_SMM_API_KEY:'test-key',PUSAT_PANEL_SMM_SECRET_KEY:'test-secret'});
  const c=new AdminController(); const calls=[];
  c.catalogReader.list=async()=>({items:[{code:'SKU',productSlug:'test-game',price:12000}],products:[]});
  const hidden={...product,active:false};
  global.fetch=async(url)=>{url=String(url);calls.push(url);if(url.endsWith('/user'))return Response.json({id:admin});return Response.json(url.includes('offset=0')?Array.from({length:500},(_,i)=>({...hidden,id:String(i)})):[{...hidden,id:'last'}]);};
  const result=await c.productManagement('game',req,res);
+ assert.deepEqual(result.addProviders.find(option=>option.provider==='pusatpanelsmm'),{provider:'pusatpanelsmm',configured:true,categories:['social']});
  assert.equal(result.managed.length,501);assert.equal(result.managed[500].active,false);assert.equal(result.items[0].code,'SKU');assert.ok(calls.some(u=>u.includes('offset=500')));assert.equal(result.canWrite,true);
  c.catalogReader.list=async()=>{throw new Error('provider unavailable');};
  const fallback=await c.productManagement('game',req,res);

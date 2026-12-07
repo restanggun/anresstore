@@ -7,13 +7,14 @@ import { domains } from "@/lib/domains";
 import { paymentRequest, submitPayment } from "@/lib/payment-api";
 import { resellerRequest, ResellerRequestError, resellerRupiah, type ResellerSnapshot } from "@/lib/reseller-api";
 import Link from "./domain-link";
+import { ProductTerms } from "./product-terms";
 import styles from "./reseller-dashboard.module.css";
 
 type Product = { code: string; name: string; retailPrice: number; amount: number; requiresZone: boolean };
 type Channel = { code: string; name: string; minimum: number; maximum: number };
 type Order = { payment_id: string; invoice_number: string; product_name: string; amount: number; payment_status: string; fulfillment_status: string; channel: string };
 type Key = { id: string; label: string };
-type HostedProduct = Product & { category: string; shopName: string };
+type HostedProduct = Product & { category: string; shopName: string; description?: string; terms?: string };
 type HostedOrder = { id: string; code: string; invoice_number: string | null; state: string; earned: number | null; payout_amount: number | null };
 const labels: Record<string, string> = {
   creating: "Sedang dibuat", pending: "Menunggu pembayaran", paid: "Lunas", failed: "Gagal", expired: "Kedaluwarsa", refunded: "Dikembalikan",
@@ -201,6 +202,7 @@ function ResellerOrderForm({ hosted, onLinkCreated, onReserved }: {
       </>}
       {selected && <>
         <p>{hosted ? `Harga ${resellerRupiah(selected.amount)} sebelum biaya pembayaran.` : `Harga publik ${resellerRupiah(selected.retailPrice)}. Harga reseller ${resellerRupiah(selected.amount)} sebelum biaya pembayaran.`}</p>
+        {hostedProduct && <ProductTerms category={hostedProduct.category} terms={hostedProduct.terms} description={hostedProduct.description} variant={hostedProduct.name}/>}
         {onLinkCreated && <Button type="button" variant="outline" disabled={busy} onClick={() => void createLink()}>Buat link agar pelanggan bisa bayar</Button>}
         {link && <><label htmlFor="reseller-shared-checkout">Link checkout pelanggan (sekali pakai)</label><Input id="reseller-shared-checkout" value={link} readOnly onFocus={event => event.currentTarget.select()}/></>}
         <label htmlFor="reseller-target">{category === "game" ? "ID pemain" : "Nomor / ID tujuan"}</label>

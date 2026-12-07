@@ -63,6 +63,5 @@ export function CatalogVariants({items,selected,onSelect,onSelected,state,onRetr
   </motion.div></AnimatePresence>
   {chosen && <motion.div className="variant-chosen" initial={reduce ? false : {opacity:0}} animate={{opacity:1}}><Check size={17}/><span><strong>{chosen.displayName}</strong> dipilih</span>{isPromotionActive(chosen.promotion,now) && <FlashSaleInfo variant="compact" promotion={chosen.promotion!} now={now}/>}</motion.div>}
   {chosen?.purchasable === false && <p className="variant-empty" role="status">Nominal ini sementara belum bisa dibeli. Silakan pilih nominal lain atau coba lagi nanti.</p>}
-  {chosen?.description && <details className="variant-terms"><summary>Ketentuan produk<ChevronDown size={15}/></summary><p>{chosen.description}</p></details>}
  </section>;
 }

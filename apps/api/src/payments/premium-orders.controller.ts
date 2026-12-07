@@ -52,8 +52,10 @@ export class PremiumOrdersController {
   if(!rule)throw new HttpException("Ketentuan paket belum diatur.",503);
   return rule;
  }
- @Post() async create(@Body() input:{id?:unknown;code?:unknown;expectedAmount?:unknown;expectedRuleAt?:unknown;email?:unknown;phone?:unknown;voucher?:unknown},@Req() req:Request,@Res({passthrough:true}) res:Response){
+ @Post() async create(@Body() input:{id?:unknown;code?:unknown;expectedAmount?:unknown;expectedRuleAt?:unknown;name?:unknown;email?:unknown;phone?:unknown;voucher?:unknown},@Req() req:Request,@Res({passthrough:true}) res:Response){
   const identity=await this.owner(req,res,true),user=identity.userId;
+  const name=typeof input?.name==="string"?input.name.trim():null;
+  if(input?.name!==undefined && (!name || name.length>100 || /[\u0000-\u001f\u007f]/.test(name)))throw new HttpException("Isi nama pemesan hingga 100 karakter.",400);
   const email=String(identity.email||(typeof input?.email==="string"?input.email:"")).trim().toLowerCase(),phone=typeof input?.phone==="string"?input.phone.trim():"";
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||phone&&!/^\+?[0-9]{8,15}$/.test(phone))throw new HttpException("Isi email yang valid dan nomor WhatsApp yang benar jika ingin dicantumkan.",400);
   if(!uuid(input?.id)||typeof input.code!=="string"||!/^managed\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.code)||!Number.isSafeInteger(input.expectedAmount)||Number(input.expectedAmount)<0||Number(input.expectedAmount)>100000000||typeof input.expectedRuleAt!=="string"||!Number.isFinite(Date.parse(input.expectedRuleAt)))throw new HttpException("Paket aplikasi tidak valid.",400);
@@ -68,7 +70,8 @@ export class PremiumOrdersController {
   const amount=Number(input.expectedAmount);
   const [qris]=amount>0?await adminDb<{payload:string}>("premium_qris_settings","?id=eq.1&select=payload"):[];
   if(amount>0 && !qris)throw new HttpException("QRIS statis merchant belum diatur admin.",503);
-  const args={p_id:input.id,p_user:user,p_guest_hash:user?null:identity.guestHash,p_email:email,p_phone:phone||null,p_product:input.code.slice(8),p_rule_updated_at:input.expectedRuleAt};
+  const args={p_id:input.id,p_user:user,p_guest_hash:user?null:identity.guestHash,p_email:email,p_phone:phone||null,p_product:input.code.slice(8),p_rule_updated_at:input.expectedRuleAt,
+    ...(name?{p_customer_name:name}:{})};
   const [order]=voucher
     ? await this.store.rpc<Record<string,unknown>[]>("reserve_premium_voucher",{...args,p_voucher:voucher,p_base_amount:product.price,p_expected_amount:amount,
         p_catalog_revision:catalog.catalogRevision ?? null,p_promoted:promotedProduct(product)})

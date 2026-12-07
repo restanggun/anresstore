@@ -11,6 +11,7 @@ declare
   followup uuid := gen_random_uuid();
   gift_order uuid := gen_random_uuid();
   premium_order uuid := gen_random_uuid();
+  premium_guest_order uuid := gen_random_uuid();
   premium_gift_order uuid := gen_random_uuid();
   rule_date timestamptz;
   app_version bigint;
@@ -156,12 +157,25 @@ begin
   insert into public.premium_product_rules(product_id,access_type,duration_days,guarantee_days,guarantee_terms)
     values(variant,'private',30,15,'Test guarantee scope') returning updated_at into rule_date;
   select version into app_version from public.catalog_versions where category='apps';
+  perform public.reserve_premium_order(premium_guest_order,null,repeat('1',64),'guest@example.test',
+    '081234567890',variant,10000,rule_date,'Pembeli Tamu');
+  perform public.reserve_premium_order(premium_guest_order,null,repeat('1',64),'guest@example.test',
+    '081234567890',variant,10000,rule_date,'Nama Saat Retry');
+  perform public.prepare_premium_order(premium_guest_order,null,repeat('1',64),'qr');
+  if not exists (
+    select 1 from public.admin_transaction_records
+    where id=premium_guest_order::text and payment_status='pending' and fulfillment_status='awaiting_payment'
+      and customer_name='Pembeli Tamu' and customer_email='guest@example.test' and customer_phone='081234567890'
+  ) then raise exception 'Admin cannot see customer contact before payment proof'; end if;
   insert into public.vouchers(id,name,code,kind,value,category,starts_at,ends_at,total_limit,active)
     values(premium_campaign,'Premium','ANRES-TEST-APP','fixed',2500,'apps',
       now()-interval '1 hour',now()+interval '1 hour',2,true);
   select to_jsonb(order_row) into result from public.reserve_premium_voucher('{"code":"ANRES-TEST-APP"}',
-    premium_order,buyer,null,'voucher-buyer@example.test',null,variant,10000,7500,rule_date,app_version,false) order_row;
-  if result->>'amount'<>'7500' or result->>'status'<>'awaiting_qr' then raise exception 'Premium voucher wrong amount'; end if;
+    premium_order,buyer,null,'voucher-buyer@example.test',null,variant,10000,7500,rule_date,app_version,false,'Pembeli Voucher') order_row;
+  if result->>'amount'<>'7500' or result->>'status'<>'awaiting_qr'
+    or result->>'admin_customer_name' is distinct from 'Pembeli Voucher' then
+    raise exception 'Premium voucher did not reserve the expected amount and contact';
+  end if;
   -- Disabling a campaign must not change the amount of an issued invoice.
   update public.vouchers set active=false where id=premium_campaign;
   select to_jsonb(order_row) into result from public.reserve_premium_voucher('{"code":"ANRES-TEST-APP"}',

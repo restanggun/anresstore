@@ -140,7 +140,8 @@ export class ResellerController {
     if (!item) throw new HttpException("Produk checkout tidak tersedia.", 409);
     const offer = await this.program.hostedOffer(link, item);
     return { category: link.category, code: link.code, shopName: offer.shopName, amount: item.price,
-      name: `${item.product} - ${item.name}`, requiresZone: item.productSlug === "mobile-legends" };
+      name: `${item.product} - ${item.name}`, requiresZone: item.productSlug === "mobile-legends",
+      description: item.description, terms: catalog.products?.find(product => product.slug === item.productSlug)?.terms };
   }
 
   @Get("checkout-links")

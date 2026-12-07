@@ -419,7 +419,44 @@ export class AdminController {
     const melo = category === "game" && management.providers.some(option => option.provider === "melo" && option.configured)
       ? await this.catalogReader.providerItems(category, "melo").catch(() => []) : [];
     const items = [...management.items, ...melo.filter(item => !access.productSlugs.length || access.productSlugs.includes(item.productSlug))];
-    return { ...management, items: items.map(item => ({ ...item, provider: supplierProvider(item.code) })) };
+    const addProviders = supplierProviders.flatMap(provider => {
+      const categories = access.categories.filter(value => providerSupportsCategory(provider, value));
+      if (!categories.length) return [];
+      const configured = this.catalogReader.providers(categories[0]!).some(option => option.provider === provider && option.configured);
+      return [{ provider, configured, categories }];
+    });
+    return { ...management, items: items.map(item => ({ ...item, provider: supplierProvider(item.code) })), addProviders };
+  }
+
+  @Get("products/:category/:slug/terms")
+  async productTerms(@Param("category") category: string, @Param("slug") slug: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res);
+    this.permit(access, "products.read");
+    this.checkProductTermsScope(access, category, slug);
+    const [row] = await adminDb<{ terms: string }>("catalog_product_terms", `?category=eq.${category}&product_slug=eq.${slug}&select=terms`);
+    return { terms: row?.terms ?? "" };
+  }
+
+  @Post("products/:category/:slug/terms")
+  async saveProductTerms(@Param("category") category: string, @Param("slug") slug: string, @Body() body: { terms?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const access = await this.authorize(req, res, true);
+    this.permit(access, "products.write");
+    this.checkProductTermsScope(access, category, slug);
+    if (typeof body?.terms !== "string" || body.terms.length > 3000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(body.terms)) {
+      throw new HttpException("Isi syarat dan ketentuan dengan teks maksimal 3.000 karakter.", 400);
+    }
+    await this.audit(access.id, "product.terms.save", `${category}/${slug}`);
+    const [row] = await adminDb<{ terms: string }>("catalog_product_terms", "?on_conflict=category,product_slug", "POST", { category, product_slug: slug, terms: body.terms.trim() });
+    if (!row) throw new HttpException("Syarat dan ketentuan gagal disimpan.", 503);
+    return { terms: row.terms };
+  }
+
+  private checkProductTermsScope(access: Awaited<ReturnType<AdminController["authorize"]>>, category: string, slug: string) {
+    if (!["game", "prepaid", "social", "apps", "tasks"].includes(category) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 160) {
+      throw new HttpException("Produk tidak valid.", 400);
+    }
+    this.category(access, category);
+    this.product(access, slug);
   }
 
   @Get("product-management/:category/providers/:provider")
@@ -2146,14 +2183,15 @@ export class AdminController {
   async premiumOrders(@Query("page") page:string,@Req() req:Request,@Res({passthrough:true}) res:Response){
     const access=await this.authorize(req,res);this.permit(access,"orders.read");this.category(access,"apps");const index=pageIndex(page);
     let scope="";if(access.productSlugs.length){const products=await adminDb<{id:string}>("managed_products",`?category=eq.apps&product_slug=in.(${access.productSlugs.join(",")})&select=id`);if(!products.length)return {rows:[],hasMore:false,page:index};scope=`&product_id=in.(${products.map(row=>row.id).join(",")})`}
-    const rows=await adminDb("premium_orders",`?payment_mode=eq.live&archived_at=is.null&select=id,invoice_number,user_id,product_id,product_name,access_type,duration_days,guarantee_days,amount,status,created_at,paid_at,delivered_at,conversation_id${scope}&order=created_at.desc&limit=51&offset=${index*50}`);
+    const rows=await adminDb("premium_orders",`?payment_mode=eq.live&archived_at=is.null&select=id,invoice_number,user_id,product_id,product_name,access_type,duration_days,guarantee_days,amount,status,created_at,paid_at,delivered_at,conversation_id,admin_customer_name,customer_email${scope}&order=created_at.desc&limit=51&offset=${index*50}`);
     return {rows:rows.slice(0,50),hasMore:rows.length>50,page:index};
   }
 
   @Get("premium-orders/:id")
   async premiumOrderDetail(@Param("id") id:string,@Req() req:Request,@Res({passthrough:true}) res:Response){
     const access=await this.authorize(req,res);this.permit(access,"orders.read");await this.premiumOrderAccess(access,id);
-    const [order]=await adminDb("premium_orders",`?id=eq.${id}&payment_mode=eq.live&archived_at=is.null&select=*`);
+    const fields = "id,invoice_number,user_id,product_name,access_type,duration_days,guarantee_days,guarantee_terms,amount,status,qr_expires_at,proof_image,proof_note,conversation_id,created_at,admin_customer_name,customer_email,customer_phone";
+    const [order]=await adminDb("premium_orders",`?id=eq.${id}&payment_mode=eq.live&archived_at=is.null&select=${fields}`);
     const [claim]=await adminDb("premium_guarantee_claims",`?order_id=eq.${id}&select=*`);
     return {order,claim:claim??null};
   }
