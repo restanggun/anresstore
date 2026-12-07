@@ -31,6 +31,7 @@ export async function adminDb<T = Record<string, unknown>>(table: string, query:
 export type ManagedProduct = {
   id: string; provider: string; provider_code: string; category: CatalogItem["category"];
   product: string; product_slug: string; section?: string | null; name: string; price: number; cost_price?: number | null; description: string; active: boolean; deleted_at?: string | null; updated_at?: string; fulfillment_mode?: "manual" | "vipayment"; supplier_code?: string; service_quantity?: number;
+  minimum_quantity?: number | null; maximum_quantity?: number | null; target_kind?: CatalogItem["targetKind"] | null;
 };
 
 export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], category: string, sourceItems = items): CatalogItem[] {
@@ -44,15 +45,22 @@ export function mergeProducts(items: CatalogItem[], rows: ManagedProduct[], cate
     const supplierCode = row.supplier_code || row.provider_code;
     const connected = row.provider === "vipayment" || row.provider === "pusatpanelsmm";
     if (connected && (!original || isPusatPanelCode(supplierCode) !== (row.provider === "pusatpanelsmm"))) continue;
-    const quantity = row.service_quantity || original?.serviceQuantity || 1;
-    if (category === "social" && original && (quantity < original.minimum! || quantity > original.maximum!)) continue;
+    let quantity = row.service_quantity || original?.serviceQuantity || 1;
+    let minimum = original?.minimum, maximum = original?.maximum;
+    if (category === "social" && original && minimum !== undefined && maximum !== undefined) {
+      if (quantity < minimum || quantity > maximum) continue;
+      minimum = Math.max(minimum, row.minimum_quantity ?? minimum);
+      maximum = Math.min(maximum, row.maximum_quantity ?? maximum);
+      if (maximum < minimum) continue;
+      quantity = Math.min(maximum, Math.max(minimum, quantity));
+    }
     const section = row.section?.trim() || original?.section || (row.category === "tasks" ? "Paket tugas" : row.category === "apps" ? "Pilihan akses" : row.category === "social" ? "Pilihan layanan" : "Paket lainnya");
     const displayName = row.category === "apps" && row.section && row.name.toLowerCase().startsWith(`${section.toLowerCase()} `)
       ? row.name.slice(section.length).trim()
       : row.name;
     result.set(code, { ...original, code, category: row.category, name: row.name, displayName, product: row.product,
       productSlug: row.product_slug, price: row.price, description: row.description, group: original?.group ?? row.product,
-      type: original?.type ?? row.category, brand: original?.brand ?? row.product, section, fulfillmentMode: ["tasks", "apps"].includes(row.category) || original?.requiresManualReview ? "manual" : connected ? (row.fulfillment_mode || "vipayment") : "manual", providerServiceCode: supplierCode, serviceQuantity: quantity, unitPrice: original?.unitPrice, minimum: original?.minimum, maximum: original?.maximum, providerCost: original?.providerCost });
+      type: original?.type ?? row.category, brand: original?.brand ?? row.product, section, fulfillmentMode: ["tasks", "apps"].includes(row.category) || original?.requiresManualReview ? "manual" : connected ? (row.fulfillment_mode || "vipayment") : "manual", providerServiceCode: supplierCode, serviceQuantity: quantity, unitPrice: original?.unitPrice, minimum, maximum, targetKind: row.target_kind ?? original?.targetKind, providerCost: original?.providerCost });
   }
   return [...result.values()].sort((a, b) => a.product.localeCompare(b.product) || a.price - b.price);
 }
