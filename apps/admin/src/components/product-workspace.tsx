@@ -76,8 +76,9 @@ export function ProductWorkspace(){
  for(const item of query.data?.managed || [])variants.set(`${item.provider}:${item.provider_code}`,{...item,price:Number(item.price),sourcePrice:item.provider===catalogProvider?source.get(item.supplier_code||item.provider_code)?.price:undefined,cost_price:item.cost_price ?? source.get(item.supplier_code||item.provider_code)?.providerCost ?? null,managed:true});
 
  const rows=[...variants.values()].filter(r=>!r.deleted_at);
+ const parentRows = parent ? rows.filter(row => row.product_slug === parent) : rows;
  const skuCategories = category === "game"
-   ? [...new Set(rows.map(row => skuCategory(row.provider_code)).filter(Boolean))]
+   ? [...new Set(parentRows.map(row => skuCategory(row.provider_code)).filter(Boolean))]
        .sort((a, b) => a.localeCompare(b, "id", { numeric: true }))
    : [];
  const selectedSkuCategory = skuCategories.includes(catalogSkuCategory) ? catalogSkuCategory : "";
@@ -87,7 +88,7 @@ export function ProductWorkspace(){
 
  const selectedParent=parents.find(p=>p.slug===parent);
 
- const filtered=rows.filter(r=>(!selectedSkuCategory||skuCategory(r.provider_code)===selectedSkuCategory)&&(!parent||r.product_slug===parent)&&(status==="all"|| (status==="active"?r.active:status==="inactive"?!r.active:r.managed))&&[r.name,r.product,r.provider_code,r.product_slug].join(" ").toLowerCase().includes(search.toLowerCase()));
+ const filtered=parentRows.filter(r=>(!selectedSkuCategory||skuCategory(r.provider_code)===selectedSkuCategory)&&(status==="all"|| (status==="active"?r.active:status==="inactive"?!r.active:r.managed))&&[r.name,r.product,r.provider_code,r.product_slug].join(" ").toLowerCase().includes(search.toLowerCase()));
 
  const visible=filtered.slice(page*25,(page+1)*25);
  useEffect(()=>{setPage(previous=>Math.min(previous,Math.max(0,Math.ceil(filtered.length/25)-1)));},[filtered.length]);
@@ -112,6 +113,12 @@ export function ProductWorkspace(){
 
  const invalidate=async()=>{await Promise.all([client.invalidateQueries({queryKey:["product-management"]}),client.invalidateQueries({queryKey:["product-promotions"]}),client.invalidateQueries({queryKey:["admin-catalog"]})]);};
 
+ function selectParent(slug: string, nextStatus = "all") {
+   if (slug !== parent) setCatalogSkuCategory("");
+   setParent(slug);
+   setStatus(nextStatus);
+ }
+
  function open(row?:Variant){setAssistantOpen(false);setConfirmRemove(false);setDraft(row?{...row}:{...blank(category),id:crypto.randomUUID(),product:selectedParent?.name || "",product_slug:parent});setFormMessage("");}
 
  async function remove(){if(!draft)return;setBusy(true);setFormMessage("");try{await adminRequest("products/remove","POST",{...draft,id:draft.id||crypto.randomUUID()});await invalidate();setDraft(null);setPicked([]);setMessage("Varian dihapus dari katalog dan tidak tersedia untuk checkout baru.");}catch(e){setFormMessage((e as Error).message);await invalidate();}finally{setBusy(false);}}
@@ -130,7 +137,7 @@ export function ProductWorkspace(){
 
   {message&&<p className="workspace-feedback" role="status">{message}</p>}
 
-  {query.error?<div className="workspace-error" role="alert">{query.error.message}<button onClick={()=>void query.refetch()}>Coba lagi</button></div>:query.isPending?<div className="commerce-panel table-loading" role="status">Memuat produk dan seluruh varian…</div>:<div className="catalog-layout"><aside className="catalog-parents" aria-label="Produk induk"><div className="catalog-parent-heading"><h2>Produk induk</h2><span>{parents.length}</span></div><button className={!parent&&status!=="inactive"?"selected":""} onClick={()=>{setParent("");setStatus("all");}}><span className="parent-icon"><Boxes size={17}/></span><span><strong>Semua produk</strong><small>Seluruh varian kategori</small></span><b>{rows.length}</b></button><button className={!parent&&status==="inactive"?"selected":""} aria-current={!parent&&status==="inactive"?"page":undefined} onClick={()=>{setParent("");setStatus("inactive");setSearch("");}}><span className="parent-icon"><EyeOff size={16}/></span><span><strong>Disembunyikan</strong><small>Subproduk nonaktif</small></span><b>{hiddenCount}</b></button>{parents.map(p=><button key={p.slug} className={parent===p.slug?"selected":""} onClick={()=>{setParent(p.slug);setStatus("all");}}><span className="parent-icon"><Package size={16}/></span><span><strong>{p.name}</strong><small>{p.active} aktif · {p.count} varian</small></span><ChevronRight size={14}/></button>)}</aside><section className="commerce-panel catalog-variants"><div className="panel-title"><div><h2>{selectedParent?.name || (status==="inactive"?"Item disembunyikan":"Semua varian")}</h2><p>{selectedParent?`/${selectedParent.slug} · mulai ${rupiah(selectedParent.min)}`:status==="inactive"?"Subproduk nonaktif yang tersimpan. Pilih item untuk menampilkannya kembali.":"Pilih produk induk untuk melihat dan mengelola subproduknya."}</p></div><span className="subtle-text">{filtered.length} varian</span></div>{!query.data?.providerAvailable&&<p className="workspace-feedback" role="status">Katalog provider sedang tidak tersedia. Varian tersimpan tetap dapat dikelola.</p>}<search className="order-toolbar" aria-label="Filter varian katalog">
+  {query.error?<div className="workspace-error" role="alert">{query.error.message}<button onClick={()=>void query.refetch()}>Coba lagi</button></div>:query.isPending?<div className="commerce-panel table-loading" role="status">Memuat produk dan seluruh varian…</div>:<div className="catalog-layout"><aside className="catalog-parents" aria-label="Produk induk"><div className="catalog-parent-heading"><h2>Produk induk</h2><span>{parents.length}</span></div><button className={!parent&&status!=="inactive"?"selected":""} onClick={()=>selectParent("")}><span className="parent-icon"><Boxes size={17}/></span><span><strong>Semua produk</strong><small>Seluruh varian kategori</small></span><b>{rows.length}</b></button><button className={!parent&&status==="inactive"?"selected":""} aria-current={!parent&&status==="inactive"?"page":undefined} onClick={()=>{selectParent("", "inactive");setSearch("");}}><span className="parent-icon"><EyeOff size={16}/></span><span><strong>Disembunyikan</strong><small>Subproduk nonaktif</small></span><b>{hiddenCount}</b></button>{parents.map(p=><button key={p.slug} className={parent===p.slug?"selected":""} onClick={()=>selectParent(p.slug)}><span className="parent-icon"><Package size={16}/></span><span><strong>{p.name}</strong><small>{p.active} aktif · {p.count} varian</small></span><ChevronRight size={14}/></button>)}</aside><section className="commerce-panel catalog-variants"><div className="panel-title"><div><h2>{selectedParent?.name || (status==="inactive"?"Item disembunyikan":"Semua varian")}</h2><p>{selectedParent?`/${selectedParent.slug} · mulai ${rupiah(selectedParent.min)}`:status==="inactive"?"Subproduk nonaktif yang tersimpan. Pilih item untuk menampilkannya kembali.":"Pilih produk induk untuk melihat dan mengelola subproduknya."}</p></div><span className="subtle-text">{filtered.length} varian</span></div>{!query.data?.providerAvailable&&<p className="workspace-feedback" role="status">Katalog provider sedang tidak tersedia. Varian tersimpan tetap dapat dikelola.</p>}<search className="order-toolbar" aria-label="Filter varian katalog">
     <SearchField aria-label="Cari seluruh varian" placeholder="Cari nama varian, SKU, atau produk" value={search} onChange={e=>setSearch(e.target.value)}/>
     {category === "game" && (
       <CustomSelect aria-label="Kategori SKU" value={selectedSkuCategory} onChange={event => setCatalogSkuCategory(event.target.value)}>
