@@ -75,7 +75,7 @@ export class PremiumOrdersController {
   const [order]=voucher
     ? await this.store.rpc<Record<string,unknown>[]>("reserve_premium_voucher",{...args,p_voucher:voucher,p_base_amount:product.price,p_expected_amount:amount,
         p_catalog_revision:catalog.catalogRevision ?? null,p_promoted:promotedProduct(product)})
-    : await adminDb("rpc/reserve_premium_order","","POST",{...args,p_amount:product.price});
+    : await this.store.rpc<Record<string,unknown>[]>("reserve_premium_order",{...args,p_amount:product.price});
   if(!order)throw new HttpException("Pesanan belum dapat disiapkan. Periksa status sebelum mencoba lagi.",503);
   if(order.status!=="awaiting_qr")return {order};
   const dynamicPayload=qrisForAmount(qris!.payload,Number(order.amount));

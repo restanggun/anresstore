@@ -12,7 +12,18 @@ export class PaymentStore {
         headers: { apikey: key, ...(key.startsWith("sb_secret_") ? {} : { Authorization: `Bearer ${key}` }), "Content-Type": "application/json", Prefer: "return=representation" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      if (response.status === 409) throw new HttpException("Data pesanan atau katalog telah berubah. Muat ulang katalog dan periksa invoice sebelum mencoba lagi.", 409);
+      if (response.status === 409) {
+        if (path === "rpc/reserve_premium_order" || path === "rpc/reserve_premium_voucher") {
+          const failure = await response.json().catch(() => null) as { code?: string; message?: string } | null;
+          if (failure?.code === "PT409" && failure.message === "Premium order conflict") {
+            throw new HttpException({
+              code: "PREMIUM_ORDER_CONFLICT",
+              message: "Pesanan sebelumnya tidak dapat dilanjutkan. Periksa invoice sebelum mencoba lagi.",
+            }, 409);
+          }
+        }
+        throw new HttpException("Data pesanan atau katalog telah berubah. Muat ulang katalog dan periksa invoice sebelum mencoba lagi.", 409);
+      }
       if (!response.ok) throw new Error();
       return await response.json() as T;
     } catch (error) {
@@ -22,7 +33,7 @@ export class PaymentStore {
   }
 
   rpc<T>(name: "consume_payment_rate" | "reserve_payment" | "reserve_task_payment" | "quote_task_order" | "claim_payment_check" |
-    "voucher_offer" | "account_vouchers" | "reserve_voucher_payment" | "reserve_premium_voucher" |
+    "voucher_offer" | "account_vouchers" | "reserve_voucher_payment" | "reserve_premium_order" | "reserve_premium_voucher" |
     "voucher_set_account" | "voucher_admin_accounts" | "voucher_admin_usage" |
     "voucher_admin_redemptions" | "voucher_release_premium" | "campaign_user_snapshot" |
     "capture_referral_attribution" | "activate_referral_attribution" | "review_referral" |

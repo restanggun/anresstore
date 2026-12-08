@@ -39,21 +39,29 @@ export function PremiumCheckout({code,amount,onCreated,checkoutContact,productRu
   try {
    const key=`anres-premium-intent:${customerEmail.toLowerCase()}:${code}`;
    const saved=localStorage.getItem(key);
-   let id=saved&&/^[a-f0-9-]{36}$/.test(saved)?saved:crypto.randomUUID();
-   if(saved){
+   const savedId=saved&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(saved)?saved:null;
+   let id=savedId??crypto.randomUUID();
+   let savedOrderNotFound=false;
+   if(savedId){
     const existing=await fetch(`${apiUrl}/premium-orders/${id}`,{credentials:"include",cache:"no-store"});
     if(existing.ok){
      const data=await existing.json();
      const status=data.order?.status;
      if(["closed","cancelled","delivered"].includes(status))id=crypto.randomUUID();
      else if(status!=="awaiting_qr"){await onCreated?.();router.push(`/premium-order/${id}`);return;}
-    }else if(existing.status!==404)throw new Error("Status pesanan sebelumnya belum dapat diperiksa.");
+    }else if(existing.status===404)savedOrderNotFound=true;
+    else throw new Error("Status pesanan sebelumnya belum dapat diperiksa.");
    }
    localStorage.setItem(key,id);
    const response=await fetch(`${apiUrl}/premium-orders`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({id,code,expectedAmount:payableAmount,expectedRuleAt:rule.updated_at,name:name.trim(),email:customerEmail.trim(),
      phone:checkoutPhone.trim(),...(applied?{voucher:applied.reference}:{})})});
    const data=await response.json();
+   if(savedOrderNotFound&&response.status===409&&data.code==="PREMIUM_ORDER_CONFLICT"){
+    // A missing order alone can also mean a previous request is still in flight.
+    if(localStorage.getItem(key)===id)localStorage.removeItem(key);
+    throw new Error("Pesanan sebelumnya tidak tersedia di sesi ini. Jika belum membayar, tekan tombol pembayaran lagi untuk membuat pesanan baru.");
+   }
    if(!response.ok)throw new Error(typeof data.message==="string"?data.message:"Pesanan belum dapat dibuat.");
    await onCreated?.();router.push(`/premium-order/${id}`);
   }catch(cause){setError(cause instanceof Error?cause.message:"Pesanan belum dapat dibuat.")}
