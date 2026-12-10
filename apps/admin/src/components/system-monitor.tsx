@@ -87,12 +87,14 @@ export function SystemMonitor({ samples, refresh, fetching }: {
           <Activity size={14} aria-hidden="true"/>{stale ? "Data lama" : attention ? "Perlu perhatian" : "Normal"}
         </span>}
       </div>
-      {host.isPending ? <p className="system-message" role="status">Memuat data VPS…</p> : snapshot ? <>
-        <HostMetrics snapshot={snapshot}/>
-        {stale && <p className="system-message" role="status">Sampel terbaru belum tersedia. Angka di atas berasal dari pemeriksaan terakhir.</p>}
-        {snapshot.alerts.length > 0 && <ul className="system-alerts">
-          {snapshot.alerts.map(alert => <li key={alert}>{alertNames[alert] ?? `${serviceNames[alert.slice(8) as keyof typeof serviceNames] ?? "Layanan"} gagal tiga kali berturut-turut`}</li>)}
-        </ul>}
+      {host.isPending ? <p className="system-message" role="status">Memuat data VPS…</p> : snapshot ? <div className="system-host-data">
+        <div className="system-resources">
+          <HostMetrics snapshot={snapshot}/>
+          {stale && <p className="system-message" role="status">Sampel terbaru belum tersedia. Angka di atas berasal dari pemeriksaan terakhir.</p>}
+          {snapshot.alerts.length > 0 && <ul className="system-alerts">
+            {snapshot.alerts.map(alert => <li key={alert}>{alertNames[alert] ?? `${serviceNames[alert.slice(8) as keyof typeof serviceNames] ?? "Layanan"} gagal tiga kali berturut-turut`}</li>)}
+          </ul>}
+        </div>
         <div className="system-services">
           <div><h3>Ketersediaan layanan</h3><p>Pemeriksaan URL publik dari VPS</p></div>
           <ul role="list">
@@ -103,7 +105,7 @@ export function SystemMonitor({ samples, refresh, fetching }: {
             </li>)}
           </ul>
         </div>
-      </> : <p className="system-message" role="status">{host.isError ? "Data pemantauan VPS gagal dimuat." : "Pemantau VPS belum menghasilkan sampel."}</p>}
+      </div> : <p className="system-message" role="status">{host.isError ? "Data pemantauan VPS gagal dimuat." : "Pemantau VPS belum menghasilkan sampel."}</p>}
     </section>
 
     <HealthChart samples={samples}/>
