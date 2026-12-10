@@ -69,12 +69,14 @@ export function SystemMonitor({ samples, refresh, fetching }: {
   const flaggedChecks = checks?.filter(check => check.count > 0).length ?? 0;
 
   return <div className="system-monitor">
-    <div className="workspace-heading system-heading">
+    <header className="workspace-heading system-heading">
       <div><h1>Status sistem</h1><p>Pantau VPS, ketersediaan layanan, dan antrean transaksi produksi.</p></div>
-      <button type="button" className="outline-button" disabled={busy} onClick={() => void Promise.all([refresh(), operations.refetch(), host.refetch()])}>
+      <button type="button" className="system-refresh" aria-disabled={busy} onClick={() => {
+        if (!busy) void Promise.all([refresh(), operations.refetch(), host.refetch()]);
+      }}>
         <RefreshCw size={15} aria-hidden="true"/>{busy ? "Memeriksa…" : "Periksa sekarang"}
       </button>
-    </div>
+    </header>
 
     <section className="panel system-host" aria-labelledby="system-host-title">
       <div className="panel-heading system-section-heading">
@@ -93,7 +95,7 @@ export function SystemMonitor({ samples, refresh, fetching }: {
         </ul>}
         <div className="system-services">
           <div><h3>Ketersediaan layanan</h3><p>Pemeriksaan URL publik dari VPS</p></div>
-          <ul>
+          <ul role="list">
             {snapshot.services.map(service => <li key={service.id}>
               <span>{serviceNames[service.id]}</span>
               <span className={`system-state ${service.ok ? "normal" : "critical"}`}>{service.ok ? "Terjangkau" : "Gagal"}</span>
@@ -115,11 +117,11 @@ export function SystemMonitor({ samples, refresh, fetching }: {
       </div>
       {operations.isPending ? <p className="system-message" role="status">Memeriksa database…</p> :
         operations.isError ? <p className="system-message" role="alert">{operations.error.message}</p> :
-        <div className="system-checks">
-          {checks?.map(check => <div key={check.name} className={`system-check ${check.count ? check.severity : ""}`}>
+        <ul className="system-checks" role="list">
+          {checks?.map(check => <li key={check.name} className={`system-check ${check.count ? check.severity : ""}`}>
             <span>{check.name}</span><strong>{number.format(check.count)}</strong>
-          </div>)}
-        </div>}
+          </li>)}
+        </ul>}
     </section>
   </div>;
 }
