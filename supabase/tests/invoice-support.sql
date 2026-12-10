@@ -7,9 +7,12 @@ declare
   order_id uuid := gen_random_uuid();
   guest_order uuid := gen_random_uuid();
   premium_id uuid := gen_random_uuid();
+  new_premium_id uuid := gen_random_uuid();
   product_id uuid := gen_random_uuid();
   room_id uuid := gen_random_uuid();
   premium_room_id uuid := gen_random_uuid();
+  new_premium_room_id uuid := gen_random_uuid();
+  retry_room_id uuid := gen_random_uuid();
   reference text;
   context record;
   result record;
@@ -55,15 +58,43 @@ begin
   insert into public.managed_products(id,provider,provider_code,category,product,product_slug,name,price,active)
   values(product_id,'manual','SUPPORT-FIXTURE','apps','Support app','support-app','Monthly',22000,true);
   insert into public.support_conversations(id,user_id,subject,status)
-  values(premium_room_id,owner_id,'Existing premium chat','in_progress');
+  values(premium_room_id,owner_id,'Existing premium chat','new');
   insert into public.premium_orders(id,user_id,customer_email,product_id,product_name,access_type,duration_days,guarantee_days,
     guarantee_terms,amount,status,conversation_id)
   values(premium_id,owner_id,'invoice-support-owner@example.com',product_id,'Support app','private',30,0,'Fixture guarantee',22000,'paid',premium_room_id);
   select * into context from public.invoice_support_context(premium_id::text,owner_id,null,null);
   if not found or context.ticket_id<>premium_room_id then raise exception 'Existing premium chat was not resolved'; end if;
+  select * into strict result from public.open_premium_support_chat(premium_id,retry_room_id);
+  if result.conversation_id <> premium_room_id or
+    (select status from public.support_conversations where id=premium_room_id) <> 'in_progress' then
+    raise exception 'Opening a waiting premium chat did not accept the existing conversation';
+  end if;
+
+  insert into public.premium_orders(id,user_id,customer_email,product_id,product_name,access_type,duration_days,guarantee_days,
+    guarantee_terms,amount,status)
+  values(new_premium_id,owner_id,'invoice-support-owner@example.com',product_id,'Support app','private',30,0,'Fixture guarantee',22000,'awaiting_payment');
+  if exists(select 1 from public.open_premium_support_chat(new_premium_id,new_premium_room_id)) then
+    raise exception 'Unpaid premium order opened a private chat';
+  end if;
+  update public.premium_orders set status='paid' where id=new_premium_id;
+  select * into strict result from public.open_premium_support_chat(new_premium_id,new_premium_room_id);
+  if result.conversation_id <> new_premium_room_id or not exists(
+    select 1 from public.support_conversations c where c.id=new_premium_room_id and c.user_id=owner_id and c.status='in_progress'
+  ) then raise exception 'New premium chat was not accepted immediately'; end if;
+  perform public.append_support_message(gen_random_uuid(),new_premium_room_id,other_id,'staff','Premium account is ready');
+  select * into strict result from public.open_premium_support_chat(new_premium_id,retry_room_id);
+  if result.conversation_id <> new_premium_room_id or exists(select 1 from public.support_conversations where id=retry_room_id) then
+    raise exception 'Opening the premium chat again created a duplicate';
+  end if;
+  update public.support_conversations set status='closed' where id=new_premium_room_id;
+  perform public.open_premium_support_chat(new_premium_id,retry_room_id);
+  if (select status from public.support_conversations where id=new_premium_room_id) <> 'closed' then
+    raise exception 'Opening the premium order changed a closed conversation';
+  end if;
 
   if has_function_privilege('authenticated','public.invoice_support_context(text,uuid,text,text)','execute')
-    or has_function_privilege('anon','public.create_invoice_support_ticket(uuid,text,uuid,text,text,text,text)','execute') then
+    or has_function_privilege('anon','public.create_invoice_support_ticket(uuid,text,uuid,text,text,text,text)','execute')
+    or has_function_privilege('authenticated','public.open_premium_support_chat(uuid,uuid)','execute') then
     raise exception 'Invoice support functions must remain service-role only';
   end if;
 end;

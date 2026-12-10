@@ -63,6 +63,31 @@ test('payment listing has pagination and never selects guest hashes or gateway d
  await assert.rejects(new AdminController().records('secrets','0',req,res),e=>e.getStatus()===404);
  await assert.rejects(new AdminController().records('orders','-1',req,res),e=>e.getStatus()===400);
 }));
+test('premium chat opens or accepts the linked conversation through the same RPC',()=>isolated(async()=>{
+ const orderId='f623c4ef-1eb2-49fb-ae0d-123456789013';
+ const conversationId='f623c4ef-1eb2-49fb-ae0d-123456789014';
+ const order={id:orderId,product_id:orderId,user_id:admin,status:'paid',conversation_id:conversationId};
+ const actions=[];
+ global.fetch=async(url,options)=>{
+  const {pathname}=new URL(url);
+  if(pathname.endsWith('/user'))return Response.json({id:admin});
+  if(pathname.endsWith('/premium_orders'))return Response.json([order]);
+  if(pathname.endsWith('/managed_products'))return Response.json([{product_slug:'test-app'}]);
+  const payload=JSON.parse(options.body);
+  actions.push(pathname);
+  if(pathname.endsWith('/admin_audit_log'))return Response.json([]);
+  assert.equal(pathname,'/rest/v1/rpc/open_premium_support_chat');
+  assert.equal(payload.p_order,orderId);
+  assert.match(payload.p_room,/^[a-f0-9-]{36}$/);
+  return Response.json([{conversation_id:conversationId}]);
+ };
+ const controller=new AdminController();
+ assert.deepEqual(await controller.premiumChat(orderId,req,res),{conversationId});
+ assert.deepEqual(actions,['/rest/v1/admin_audit_log','/rest/v1/rpc/open_premium_support_chat']);
+ order.status='awaiting_payment';
+ await assert.rejects(controller.premiumChat(orderId,req,res),error=>error.getStatus()===409);
+ assert.equal(actions.length,2);
+}));
 test('transaction workspace paginates filtered rows and reports require the current database migration',()=>isolated(async()=>{
  const calls=[];
  global.fetch=async(url,options)=>{

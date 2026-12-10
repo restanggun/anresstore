@@ -2266,11 +2266,10 @@ export class AdminController {
     const access=await this.authorize(req,res,true);this.permit(access,"support.write");const order=await this.premiumOrderAccess(access,id);
     if(!order.user_id)throw new HttpException("Pesanan guest belum terhubung ke akun chat. Hubungi pelanggan melalui email atau WhatsApp yang tercatat di pesanan.",409);
     if(!["paid","delivered"].includes(order.status))throw new HttpException("Pembayaran belum diverifikasi.",409);
-    if(order.conversation_id)return {conversationId:order.conversation_id};
-    const roomId=randomUUID();await this.audit(access.id,"premium.chat_open",id);
-    await adminDb("rpc/create_support_ticket","","POST",{p_id:roomId,p_user:order.user_id,p_subject:`Aplikasi premium ${id}`,p_body:null});
-    const [saved]=await adminDb("premium_orders",`?id=eq.${id}&payment_mode=eq.live&archived_at=is.null&conversation_id=is.null`,"PATCH",{conversation_id:roomId});
-    return {conversationId:saved?roomId:(await this.premiumOrderAccess(access,id)).conversation_id};
+    await this.audit(access.id,"premium.chat_open",id);
+    const [room]=await adminDb<{conversation_id:string}>("rpc/open_premium_support_chat","","POST",{p_order:id,p_room:randomUUID()});
+    if(!room)throw new HttpException("Status pesanan berubah. Muat ulang pesanan untuk membuka chat.",409);
+    return {conversationId:room.conversation_id};
   }
 
   @Post("premium-orders/:id/deliver")
